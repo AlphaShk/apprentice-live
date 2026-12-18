@@ -457,6 +457,57 @@ program keeps all its rules, and a person sees only what is actually unclear. Sa
 for any program with a screen: the recorder and the script runtime are the only parts that
 know about Windows."
 
+### What each part needs (state at 15:10)
+
+For #16: what has to work for each part, and what has already run. Measured so far: a
+scripted person keys the example in 10 seconds and a replay books in 7 (#15, on the VM); the
+battery takes 100 seconds. A person teaching on stage takes about 40 seconds. The other
+seconds above are still estimates; #16 measures them.
+
+| Part | A (guest) | B (analysis) | C (service, page) | State |
+| --- | --- | --- | --- | --- |
+| 1. Problem | FIBU-EINGANG (#12) | | | Ready |
+| 2. Teach | Recorder and worker (#13, #14) | `understand.py` (#2); Grok names fields only with a key in `.env` | Start watching, Stop, the example in the Teach box (#7) | Scripted people taught it on the VM in the tab style; mouse, keys, hasty and typos are still running (#15). A hand teaching live: point 6 |
+| 3. What it understood | | `understand.py`, `compiler.py` (#2, #3) | Field table, steps, Script tab (#7) | Ready once part 2 has run |
+| 4. Researcher | The VM run, `make research` | `research.py` (#4) | Rules table, click to the record, Research the app (#8) | Ran on the simulated application only; the real run is #4, after #15 |
+| 5.1 Agent | The screen | | MCP tool and descriptions (#8); the MCP server set up in Grok Build | Code on `main`; not yet called against the VM (the 13:00 connector row) |
+| 5.2 to 5.4 Batch and review | Replay | `transforms.py` (`Unclear`) (#1) | Send batch, review queue, chosen code and "Yes, always" (#6, #7) | Covered by the selftest's bulk and review steps; full `make selftest` pending (#15) |
+| 6. Close | | | | Ready |
+
+Area E (voice) adds nothing to this script. If E6 (#28) is green before the rehearsal, the
+review in part 5.4 is done by call instead, as in `docs/knowledge/VOICE.md`, "Demo";
+otherwise the page does it.
+
+### Pitch (five sentences, about 38 seconds)
+
+Half of industry still runs on old programs with a screen and no API, so people retype
+every invoice. Apprentice watches a person do the task once and turns it into a contract and
+a plain PowerShell script. A second agent tests it on a copy to learn what the program
+refuses, in its own words; a third offers it as an API and an MCP tool. No model runs when a
+record is booked, and whatever is unclear goes to a person, never a guess. Three Grok agents
+built it; none of them is needed to run it.
+
+### Form text
+
+One-line pitch (133 of 140 characters):
+
+> Teach an old Windows program once by doing the task; get a readable script, an API and an MCP tool, and a person for what is unclear.
+
+"What does it do, and how does it work?" (989 of 1,000 characters):
+
+> Apprentice turns an old Windows program that has a screen but no API into a service. A person does one task once, for example booking a supplier invoice. A recorder notes which control got which value and what the program answered. The analysis accepts a field mapping only if it reproduces what was typed, and writes a contract and a plain PowerShell script. A researcher agent experiments on a test copy and keeps what the program refuses or asks, quoting its own message with the record that shows it. A connector agent offers the task as an HTTP endpoint, an OpenAPI document and an MCP tool. Records go one at a time through a queue; the script types like a person and reads each field back. A record that does not fit, or a question the program was never seen to ask, goes to a person on the review page instead of being guessed. Grok reads the screen once while teaching, and the three agents run in Grok Build. No model runs when a record is booked, so every result can be audited.
+
+### What we say plainly
+
+- No model at run time is the design, not a gap: a script is the same every time, costs
+  nothing per record and can be read and diffed.
+- The code was written today, from 12:00. What existed before is knowledge: the design, five
+  recorded demonstrations used as test input, and this demo script.
+- Teaching has been tested on the VM by scripted people, in five ways of working; by a real
+  hand only if point 6 says so.
+- One application, one window per task, no grids as input, no pasting while teaching
+  (`docs/ARCHITECTURE.md`, "Limits known today").
+
 ### If something breaks on the day
 
 This table is complete for the stage on purpose; pairing and the network between the
@@ -502,6 +553,9 @@ machines are in `README.md`, "When something is wrong".
 - *Where is Grok in this?* It reads the screen once, while teaching, and the three roles
   run in Grok Build. Nothing calls a model when a record is booked: that is what makes the
   result auditable.
+- *Was this built before today?* The code was not: the repository starts at 12:00 today.
+  The design, five recorded demonstrations used as test input and this demo script were
+  prepared before; everything that runs was written here.
 - *What does not work yet?* A real hand has not taught it, only scripted ones. One window
   per task, no grids as input, no pasting while teaching. One application so far. The list
   is in `docs/ARCHITECTURE.md`, "Limits known today".
