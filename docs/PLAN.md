@@ -45,14 +45,12 @@ bindings; tests first."
 | 3 | Recorder (`Aim`, `Flush`), writes the trace format | `compiler.py`: `run.ps1` | `cli.py` (`serve`, `guest`, `learn`), page | Rehearse against whatever runs |
 | 4 | `demo_human.ps1`, `make selftest` with C | `llm.py` (proposals wait for a person), `research.py` | `mcp_server.py`, `lab` commands | Video, form |
 
-**E** (owner tdmerci) touches no file of A to D. Issues, in order: E0 (#19) writes the area
-down (ownership, `docs/knowledge/VOICE.md`, the Voice gateway section of
-`docs/ARCHITECTURE.md`); E1 (#18) Mazed spike; E2 case logic in
-`src/apprentice/voice/cases.py`, no dependencies; E3 gateway (`gateway.py`, `backend.py`),
-tested against a fake service; E4 calling (`caller.py`, `mazed.py`), gated on E1; E5 agent
-scripts (`voice/agents/*.md`, `tools.json`); E6 end to end on the VM laptop (needs-vm); E7
-stretch, full intake by voice. Live parts (E4 on) start after cut line 1. E2 and E3 can
-start now.
+**E** (owner tdmerci) touches no file of A to D. Issues, in order: E0 (#19, done) writes
+the area down; E0b (#23) brings the voice docs in line with Percept-1; E1 (#18) spike; E2
+(#24) case logic; E3 (#25) gateway; E4 (#26) rooms and the join page, gated on #18; E5
+(#27) the two agents; E6 (#28) end to end on the VM laptop (needs-vm); E7 (#29) a paper
+invoice from the camera (stretch). Live parts (E4 on) start after cut line 1. E2 and E3
+can start now.
 
 Checkpoints: **13:30** a trace from the new recorder is turned into `skill.json` + `run.ps1`
 by B's code, and the worker runs that script once. **14:30** cut line 1 green (teach, one
@@ -217,8 +215,9 @@ works by 13:30 and checkpoint 1 is green. Then the voice agent is the stretch an
 "none": C starts point 9 at 13:30 in place of cut line 4, the tunnel follows at 14:30.
 Started later it does not fit before the freeze.
 
-Reopened 18 December, as area E (owner tdmerci): a separate voice gateway, both uses
-(expert and submitter), details in docs/knowledge/VOICE.md. Live parts start after cut line 1.
+Reopened 18 December, as area E (owner tdmerci): Percept-1 in a LiveKit room, its tools
+behind a local voice gateway, no tunnel; the expert and the submitter are both served.
+Details in docs/knowledge/VOICE.md. Live parts start after cut line 1.
 
 ### 8. The stretch choice at 14:30
 
@@ -250,7 +249,8 @@ tunnel after, never the other way round.
 in through SSH port forwarding, which the service sees as loopback; the SSH key is the key,
 and `api.only_local` stays as it is. The Tailscale address range is **not** put into
 `APPRENTICE_ALLOW_NETS`. The shared key is still needed first if point 7 (a voice agent
-through a public tunnel) becomes yes.
+through a public tunnel) becomes yes. Area E needs no tunnel: Percept-1 and the person both
+connect out to LiveKit, and the voice gateway stays on 127.0.0.1.
 
 ### 10. The submission, and whether the repository becomes public
 

@@ -234,25 +234,27 @@ child process and talk to it with the SDK's client: the check that the protocol 
 ## Voice gateway
 
 Area E (owner tdmerci) is a voice agent on Mazed, built as a **separate small service**.
-It does not change `service.py`, `api.py` or `only_local`. It listens on `127.0.0.1` at
-`VOICE_PORT` (default 8770) and talks to the main service only through its public HTTP API
-on `127.0.0.1:APPRENTICE_PORT`, the same way `mcp_server.py` does. A tunnel, if any, points
-at the gateway only, never at the service.
+It does not change `service.py`, `api.py` or `only_local`. Nothing in area E is reachable
+from the internet. The agent and the person's phone both connect out to LiveKit; the
+agent's tools call the gateway on 127.0.0.1. The gateway listens at `VOICE_PORT` (default
+8770) and talks to the main service only through its public HTTP API on
+`127.0.0.1:APPRENTICE_PORT`, the same way `mcp_server.py` does.
 
-Every gateway request needs the header `X-Voice-Key` equal to `APPRENTICE_VOICE_KEY`.
-Loopback is not exempt, because through a tunnel every caller looks local. Without that
+Every gateway request needs the header `X-Voice-Key` equal to `APPRENTICE_VOICE_KEY`. The
+gateway is not meant for every local process; loopback is not exempt. Without that
 variable set, the gateway refuses to start.
 
-The agent is used in two ways, for records that need a person. It calls an **expert** (an
-accountant, an approver) to clear up what the service could not decide, and a **submitter**
-(whoever has the invoice) to supply a missing value, or one the application refused. Calls
-are in English. The application may be English or German. The application's own words are
-quoted unchanged, and translated aloud only when the application's language differs from
-the call's. A relayed decision always names the application's original option or button.
+The agent is used in two ways, for records that need a person. An **expert** (an
+accountant, an approver) joins a room to clear up what the service could not decide, and a
+**submitter** (whoever has the invoice) joins to supply a missing value, or one the
+application refused. The conversation is in English, and Percept-1 speaks English only.
+The application's own words stay unchanged, and the English rendering is used only for
+speaking. A relayed decision always names the application's original option or button.
 The person decides; the agent relays. That is the same principle as `apprentice_answer`.
 
-How calls are placed, how the agent speaks, and the demo are in `docs/knowledge/VOICE.md`.
-This section is the contract: the case, the decision, and the routes.
+How a person joins a room, how the agent speaks, and the demo are in
+`docs/knowledge/VOICE.md`. This section is the contract: the case, the decision, and the
+routes.
 
 ### A case
 
@@ -269,13 +271,14 @@ not in the case. The agent gets the summary only.
   "app_language": "de",
   "text": "'invoice_date' (BelDat): date '03/12/2026' is not in the taught format YYYY-MM-DD.",
   "text_source": "service",
+  "text_en": null,
   "field": "invoice_date",
   "label": "BelDat",
   "value": "03/12/2026",
   "answer": "option",
   "options": [
-    {"say": "2026-12-03", "send": "2026-12-03"},
-    {"say": "2026-03-12", "send": "2026-03-12"}
+    {"say": "2026-12-03", "say_en": null, "send": "2026-12-03"},
+    {"say": "2026-03-12", "say_en": null, "send": "2026-03-12"}
   ],
   "may_always": false,
   "since": "<when the record started waiting>"
@@ -287,6 +290,11 @@ not in the case. The agent gets the summary only.
 - `route` is `expert` or `submitter`.
 - `text_source` is `application` when `text` is the application's own words, never rewritten,
   and `service` when `text` is the service's own sentence.
+- `text_en`, and each option's `say_en`, are English renderings used only for speaking.
+  They are present only when `text_source` is `application` and `app_language` is not
+  `"en"`; otherwise they are null. The gateway makes them with Grok when `XAI_API_KEY` is
+  set, cached per text, and they are marked as translations. They are never stored, relayed
+  or logged as the application's words.
 - `answer` is `option` or `value`. For `option` the person picks one of `options`: `say` is
   what is read out, in the application's words for its own options, and `send` is what is
   relayed. For `value` the person gives a new value and `options` is empty.
@@ -329,14 +337,20 @@ These rules are the whole mapping.
 | `missing` | `needs_review` at intake, problem kind `missing` | submitter | `value` |
 | `unmapped` | `needs_review` at intake, problem kind `unmapped` | expert | `option`. The options are the problem's `options`: the control's options, in the application's words |
 | `question` | `needs_review`, with `question` and `buttons` | expert | `option`. `text` is the question, `text_source` is `application`, and the options are the buttons |
-| `mismatch` | `needs_review`, with `mismatch` | expert | `option`. Two options: "use the application's value" (`send` `use_application`) and "hold it" (`send` `hold`) |
+| `mismatch` | `needs_review`, with `data.field` and `data.app_value` | expert | `option`. `use_application` only when that value can be turned back into the record's form without guessing; otherwise only `hold` |
 | `refused_fixable` | `rejected`, and its message matches one of the skill's `rules` whose `outcome` is `rejected` and which names a `field` | submitter | `value`. `text` is the application's message. On the demo skill this is E012 (`iban`) and E002 (`supplier_no`) |
 
 `text_source` is `service` for `format`, `missing` and `unmapped` (the service's problem
 sentence) and for `mismatch` (the service's comparison). It is `application` for `question`
 and `refused_fixable`.
 
-Anything else stays on the review page and is never called about: a problem of kind
+For a mismatch, `use_application` is offered only when the application's value can be turned
+back into the record's form without guessing: text as it is, or a decimal field by undoing
+its `decimal` op's separators. Otherwise only `hold` is offered. The application's value
+comes from the job's `data.app_value`, and the field from `data.field`. These are the names
+the read-back writes (`docs/knowledge/GUEST.md`, `Assert-UiValue`).
+
+Anything else stays on the review page and is never offered in a room: a problem of kind
 `incomplete`, `unknown_field` or `option`, a job in `error`, and a job that was `dismissed`.
 
 `may_always` is true for `question`, unless the question matches one of the skill's
@@ -358,8 +372,10 @@ the job id.
 | `mismatch`, send `use_application` | retry `{"record": <the record with the field set to the application's value>}` |
 | `mismatch`, send `hold` | `POST /api/jobs/{id}/dismiss` |
 
-`POST /voice/cases/{id}/decide` then waits up to 90 seconds and returns the result after
-the record ran again. Two refusals, both with `ok` false:
+`POST /voice/cases/{id}/decide` then waits for the outcome for at most 35 seconds. If the
+record is still queued or running, the answer is `{"ok": true, "status": "running", "say":
+"It is being entered now; I will check again in a moment."}`. Two refusals, both with `ok`
+false:
 
 - **422**, with a `say` the agent can read aloud: the `option` was not one that was offered,
   or `always` is true when `may_always` is false.
@@ -386,19 +402,27 @@ required inputs, and `never_always` is the default patterns above.
 ### Gateway routes
 
 Every answer is JSON and carries `ok` and `say`. `say` is one plain-English sentence the
-agent can read aloud. Nothing else exists.
+agent can read aloud. Every answer comes within 40 seconds. Nothing else exists.
 
 - `GET /voice/cases?route=expert|submitter` — the open cases for that route.
 - `GET /voice/cases/{id}` — one case.
 - `POST /voice/cases/{id}/decide` — the decision. The result after the record ran again,
-  waiting up to 90 seconds.
+  waiting at most 35 seconds. If the record is still queued or running, the answer is
+  `{"ok": true, "status": "running", "say": "It is being entered now; I will check again in a moment."}`.
+- `GET /voice/records/{id}` — the status and outcome of a record after a running decide or run.
 - `GET /voice/skills/{name}/schema` — that skill's record schema.
 - `POST /voice/skills/{name}/check` — runs `prepare` from `understand.py` on a record and
   returns the problems. Nothing is queued and the screen is not touched. This is not a call
   to the service: the gateway reads the skill with `GET /api/skills/{name}` and runs
   `prepare` itself.
-- `POST /voice/skills/{name}/run` — proxies `POST /api/skills/{name}/run?wait=true`.
+- `POST /voice/skills/{name}/run` — proxies `POST /api/skills/{name}/run?wait=true&timeout=35`.
+  A record that is still queued or running gets the same `status: running` answer as decide.
+- `POST /voice/calls` — the agent's call log,
+  `{"event": "start" | "end", "session", "route", "cases", "reason"}`.
 - `GET /voice/health` — the gateway is up.
+
+The join page and room links are not gateway routes: they belong to `voice/agent/`, which
+reads cases from the gateway.
 
 The only calls the gateway makes to the service:
 
