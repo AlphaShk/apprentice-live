@@ -302,15 +302,18 @@ whatever it says.
 - `add_rule(name, body)`: see ANALYSIS.md section 11 (`check_evidence`, 422 on refusal).
 - `screen()`: `inspect` -> windows with controls `{id, type, label, value, enabled,
   options}`, offscreen controls dropped. `screenshot()` -> blob name.
-- `guest_exec(command)`: wraps the PowerShell in a script that captures all output streams
-  (and an `ERROR:` line with the stack on exception), writes a result JSON, sends it with
-  `put_file var\dev\exec.ps1` and runs it with `run_script`. Developer tool only.
+- There is no `guest_exec` helper that wraps the text in `run.ps1`. `POST /guest/dev/exec`
+  reads `{command, timeout}` and queues worker command `exec`. `command` is the PowerShell
+  text. `timeout` is optional and otherwise 120 s. The worker runs that text in-process and
+  returns `{output}`. An exception is still `ok: true`; the text is `ERROR:` plus the
+  message and the stack.
 - `guest_update()`: when `screen_user()` is not empty, or a demonstration is being recorded,
   409 "The screen is in use. <sentence> Try again when it is free." When the worker is not
   connected, 503 with the same sentence as `teach_start`. It sends `update` (120 s), then
   waits up to 60 s for a boot id different from the one before. Otherwise 504 "The worker
   took the new files but did not come back. Look at the worker window in Windows
-  (start-worker.cmd)." It returns `{"ok": true, "boot": <new>}`.
+  (start-worker.cmd)." It returns `{"ok": true, "boot": <new>}`. `apprentice guest update`
+  POSTs `{}` to `/guest/dev/update`, which calls this.
 - `list_skills` is sorted by folder name. Each entry is `{name, title, description, inputs,
   steps, created, engine}`. `inputs` counts fields whose role is not `check`. `engine`
   comes from `understanding.engine`. `skill_detail` is `{spec, script, schema, example}`.

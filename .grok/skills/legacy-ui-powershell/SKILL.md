@@ -76,6 +76,18 @@ Smaller ones from the same night:
   takes one array: `New-Object T -ArgumentList (, $array)`.
 - `Add-Type` cannot redefine a type in the same process: guard with
   `if (-not ('TypeName' -as [type]))` and restart the worker after changing the C#.
+  A re-import keeps the class already loaded.
+- `Get-Content` attaches `PSPath` note properties. `ConvertTo-Json` then emits an object,
+  not the text. Read a record or a result with `[IO.File]::ReadAllText`.
+- `exit` inside the in-process script block `guest exec` runs ends the worker. `run_script`
+  calls the file with `&`, and that `exit` ends only the script.
+- `Expand-Archive` on 5.1 only accepts a `.zip` file name, and it cannot replace an exe that
+  is still running. `Invoke-WorkerUpdate` kills FIBU-EINGANG and the recorder before it
+  unpacks `bundle.zip`.
+- `ConvertFrom-Json` makes `args: {}` an empty object. A flag that was not sent is `$null`;
+  treat `$null` as false.
+- Call `[ApprenticeNative]::LoadUiaProviders()` before any UI Automation use. Importing
+  `LegacyUI.psm1` does. Skip it and every control is a nameless `Pane`.
 
 ## Finding controls
 

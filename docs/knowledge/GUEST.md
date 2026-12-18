@@ -80,17 +80,18 @@ result then only carries the blob name. Names used: `inspect-<cmdid>.json`,
 | type | args | does | result |
 | --- | --- | --- | --- |
 | `ping` | none | identity and session check | `pong, user, computer, powershell (version), arch (PROCESSOR_ARCHITECTURE), session (SessionId), interactive (Environment.UserInteractive), os (Win32_OperatingSystem caption)` |
-| `put_file` | `path` (relative to root), `content`, `bom` (bool) | creates the folder, writes the text; UTF-8 **with BOM** when `bom` is true (generated scripts), without otherwise; if the path is the UI module itself it re-imports it | `path, bytes` |
-| `launch_app` | `exe` (relative), `process` (name without .exe), `reset` (bool) | with `reset`: kill every process of that name, wait 400 ms, start the exe with argument `/reset` (the demo app empties its data file). Without: reuse a running instance that has a main window, else start it. Wait up to 15 s (200 ms steps) for a main window, then activate it | `pid, title` |
+| `put_file` | `path` (relative to root), `content`, `bom` (bool) | creates the folder, writes the text; UTF-8 **with BOM** when `bom` is true (generated scripts), without otherwise; if the path is the UI module itself it re-imports it | `{}` |
+| `launch_app` | `reset` (bool; a missing flag is false) | always FIBU-EINGANG (`guest\dist\FibuEingang.exe`). With `reset`: kill every `FibuEingang` process, wait 400 ms, start the exe with `/reset`. Without: if a window is already up, only bring it to the front, else start it. Wait up to 15 s (200 ms steps) for a main window (`App 'FibuEingang' did not show a window.` otherwise), then activate it | `pid, title` |
 | `close_app` | `process` | `Stop-Process -Force` on all of that name | `closed: true` |
-| `inspect` | `process` | runs `ApprenticeRecorder.exe inspect --process <p> --out var\inspect.json`; non-zero exit code is an error | `blob` (inspect JSON) |
-| `record_start` | `process`, `max_seconds` (default 900) | refuses if a recording runs; deletes old `var\trace.json`, `var\stop.flag`, `var\trace.json.ready`; activates the app; starts the recorder **hidden** with `record --process --out --stop --max-seconds`; waits up to 15 s for the `.ready` file, failing early if the recorder exited | `recording: true` |
-| `record_stop` | none | writes `var\stop.flag`, waits up to 20 s for the recorder to exit (kills it and errors otherwise), uploads the trace | `blob` (trace JSON) |
+| `inspect` | | answers `Not built yet.` The worker starts with no recorder executable. Section 3 is what this command will do. | `ok: false` |
+| `record_start` | | answers `Not built yet.` | `ok: false` |
+| `record_stop` | | answers `Not built yet.` | `ok: false` |
 | `run_script` | `script` (relative path), `record_json` (string) | writes the record to `var\jobs\<cmdid>.record.json` (UTF-8, no BOM), deletes any old result file, runs the script **in the worker's own process** with `-RecordPath` and `-ResultPath` (`var\jobs\<cmdid>.result.json`), output to `Out-Null`. No result file is an error. If the result names a screenshot file that exists, uploads it as `shot-<cmdid>.png` and deletes it | `json` (the result file's raw text), `screenshot_blob` (name or empty) |
 | `screenshot` | none | full primary screen to PNG (`Save-UiScreenshot`), upload, delete | `blob` |
-| `update` | none | kill recorder and demo app, wait 600 ms, download `<host>/guest/bundle.zip` to `<root>\bundle.zip`, `Expand-Archive -Force` over the root, set the restart flag | `updated, bytes` |
+| `update` | none | `Invoke-WorkerUpdate`: kill `FibuEingang` and `ApprenticeRecorder`, wait 600 ms, download `<host>/guest/bundle.zip` to `<root>\bundle.zip`, `Expand-Archive -Force` over the root, set the restart flag. The flag is honoured only after the result is posted | `updated, bytes` |
+| `exec` | `command` (PowerShell text), optional `timeout` (the host's wait; the worker does not enforce it) | runs the text **in this process** (the module and `Invoke-WorkerCommand` are visible), merges every stream with `*>&1`, formats with `Out-String -Width 250`. An exception is still success: the text is `ERROR: <message>` and the stack trace | `output` |
 | `shutdown` | none | see the loop | `bye` |
-| anything else | | throws "Unknown command" | `ok: false` |
+| anything else | | `Unknown command '<kind>'.` | `ok: false` |
 
 Path rule for every relative path from the host (`Resolve-GuestPath`): refuse empty, refuse
 anything containing `..`, refuse rooted paths (`[IO.Path]::IsPathRooted`); otherwise
@@ -99,12 +100,18 @@ anything containing `..`, refuse rooted paths (`[IO.Path]::IsPathRooted`); other
 "Running app" means a process of that name whose `MainWindowHandle` is not zero (a starting or
 hidden instance does not count).
 
-The developer command `guest exec` is not a worker command: the host wraps the PowerShell text
-in a small script with the same `param($RecordPath, $ResultPath)` signature that runs the
-text inside `& { ... } *>&1`, collects every stream, formats with `Out-String -Width 250`,
-catches errors as `ERROR: message + stack`, and writes a result with `status ok` and the text
-as `message`. It is sent with `put_file` to `var\dev\exec.ps1` (BOM) and run with
-`run_script`. So it waits its turn like everything else.
+`exec` is a worker command. `POST /guest/dev/exec` with `{command, timeout}` queues kind
+`exec` and expects `{output}`. The worker runs `command` in-process, so a caller can reach
+`Invoke-WorkerCommand <kind> <args>` (the same dispatcher the poll loop uses) and every UI
+function. Every stream is collected and formatted with `Out-String -Width 250`. On an
+exception the worker still answers `ok: true`; the text is `ERROR: <message>` followed by
+the stack trace. `run_script` is unchanged and is what a generated `run.ps1` uses.
+`apprentice guest exec "<powershell>"` posts `{command}` to that route (optional
+`--timeout`, otherwise the host waits 120 s). `apprentice guest update` (`make guest-update`)
+POSTs to `/guest/dev/update`, which sends the `update` command and waits until the boot id
+changes. That command runs `Invoke-WorkerUpdate`. The same function can be called from
+`exec`. `exit` inside an `exec` script block ends the worker; a file run with `&`
+(`run_script`) ends only the file.
 
 ### Why update ends with exit code 42
 
@@ -155,7 +162,6 @@ The bundle contains: `guest/LegacyUI.psm1`, `guest/worker.ps1`, `guest/dist/*.ex
 | `var\trace.json`, `var\trace.json.ready`, `var\stop.flag` | recording hand-shake files |
 | `var\inspect.json` | last inspect output |
 | `var\jobs\<cmdid>.record.json`, `.result.json` | per-run input and output (they accumulate) |
-| `var\dev\exec.ps1` | developer exec wrapper |
 | `%TEMP%\apprentice-shots\shot-<yyyyMMdd-HHmmss-fff>.png` | screenshots before upload; the folder stays |
 
 Generated scripts live two levels under the root, so they import the module with
@@ -414,9 +420,22 @@ never be the reason a run fails). Only the primary screen.
 - The `$app` object's `Handle` is the main window; dialogs need their own handle for
   activation, which is why focus and key functions take `-WindowHandle`.
 - Return arrays with the unary comma (`return , $x`); otherwise empty arrays become `$null` and
-  one-element arrays become the element.
+  one-element arrays become the element. The caller then assigns without `@()`:
+  `$d = Get-UiDialogs $app`. `@(Get-UiDialogs $app)` wraps the array in another one, so the
+  count is always 1 and "is a dialog open" is always true.
 - Calls into `Chord` cast explicitly: `[ApprenticeNative]::Chord([uint16[]]@(), [uint16]0x24)`
   (an empty modifier list is a typed empty array; key codes are `[uint16]`).
+- Text from `Get-Content` carries `PSPath` note properties, and `ConvertTo-Json` then writes
+  an object instead of a string. Read text with `[IO.File]::ReadAllText`.
+- `exit` inside an in-process script block (`exec`) ends the worker. A script file run with
+  `&` (`run_script`) ends only that script.
+- `Expand-Archive` in 5.1 accepts only paths whose names end in `.zip`, and it cannot
+  overwrite an executable that is still running. Kill the app and the recorder first.
+- `ConvertFrom-Json` turns `args: {}` into an empty object. A missing flag is `$null`; treat
+  that as false.
+- `[ApprenticeNative]::LoadUiaProviders()` runs before any UI Automation call (importing the
+  module does it). Without it every control is a nameless `Pane`. The `Add-Type` guard keeps
+  the class already loaded, so a re-import does not replace C#; restart the worker for that.
 
 ---
 
