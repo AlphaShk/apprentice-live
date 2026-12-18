@@ -134,6 +134,7 @@ record is being entered: `learn` opens the job database.
 | Another kind of experiment | `research._variations` + test in `tests/test_research.py` |
 | What a calling agent sees or can do | `mcp_server.py` (`describe_skill`, `FIXED_TOOLS`) + test |
 | How a role works | `.grok/skills/<role>/SKILL.md`; model per role in your own `~/.grok/config.toml` under `[subagents.models]` |
+| What a voice call asks, or may relay to the service | `src/apprentice/voice/cases.py` + `voice/agents/*.md` + test |
 
 ## Style
 
@@ -165,4 +166,6 @@ verbatim: it shows the Windows account, the computer's name and the host's addre
 See `docs/PLAN.md`. To avoid merge conflicts, one owner per area:
 **A** `guest/` · **B** `understand.py`, `transforms.py`, `compiler.py`, `llm.py`, `research.py` ·
 **C** `service.py`, `api.py`, `web/`, `mcp_server.py` · **D** demo data, the demo script, rehearsal.
+**E** `src/apprentice/voice/`, `voice/`, `scripts/voice_probe.py`, `tests/test_voice_*`,
+`docs/knowledge/VOICE.md`. Voice agent (Mazed); uses only the service's public HTTP API.
 The observer and researcher role files go with B, the connector's with C.

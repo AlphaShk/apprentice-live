@@ -45,6 +45,15 @@ bindings; tests first."
 | 3 | Recorder (`Aim`, `Flush`), writes the trace format | `compiler.py`: `run.ps1` | `cli.py` (`serve`, `guest`, `learn`), page | Rehearse against whatever runs |
 | 4 | `demo_human.ps1`, `make selftest` with C | `llm.py` (proposals wait for a person), `research.py` | `mcp_server.py`, `lab` commands | Video, form |
 
+**E** (owner tdmerci) touches no file of A to D. Issues, in order: E0 (#19) writes the area
+down (ownership, `docs/knowledge/VOICE.md`, the Voice gateway section of
+`docs/ARCHITECTURE.md`); E1 (#18) Mazed spike; E2 case logic in
+`src/apprentice/voice/cases.py`, no dependencies; E3 gateway (`gateway.py`, `backend.py`),
+tested against a fake service; E4 calling (`caller.py`, `mazed.py`), gated on E1; E5 agent
+scripts (`voice/agents/*.md`, `tools.json`); E6 end to end on the VM laptop (needs-vm); E7
+stretch, full intake by voice. Live parts (E4 on) start after cut line 1. E2 and E3 can
+start now.
+
 Checkpoints: **13:30** a trace from the new recorder is turned into `skill.json` + `run.ps1`
 by B's code, and the worker runs that script once. **14:30** cut line 1 green (teach, one
 record by API, CSV, a rejection in the app's words, one record to a person and resolved).
@@ -208,6 +217,9 @@ works by 13:30 and checkpoint 1 is green. Then the voice agent is the stretch an
 "none": C starts point 9 at 13:30 in place of cut line 4, the tunnel follows at 14:30.
 Started later it does not fit before the freeze.
 
+Reopened 18 December, as area E (owner tdmerci): a separate voice gateway, both uses
+(expert and submitter), details in docs/knowledge/VOICE.md. Live parts start after cut line 1.
+
 ### 8. The stretch choice at 14:30
 
 Pick **one**, or none.
@@ -350,7 +362,7 @@ the cross-check on `Brutto` one place later.
    remembered.
 4. **Could**: teach without an example record; per-skill OpenAPI shown in a client.
 5. **Stretch**: one choice of point 8, only if 1 to 3 are green at 14:30; or the voice agent
-   of point 7, which starts at 13:30 if checkpoint 1 is green.
+   (area E): one expert call about one case is its minimum (VOICE.md, cut order).
 
 ## The demo (about 3.5 minutes as written, to be measured)
 

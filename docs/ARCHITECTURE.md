@@ -231,6 +231,184 @@ agent should do. `rejected` and `needs_review` are results, not errors.
 `apprentice mcp --list` and `apprentice mcp --call TOOL '{...}'` start the same server as a
 child process and talk to it with the SDK's client: the check that the protocol path works.
 
+## Voice gateway
+
+Area E (owner tdmerci) is a voice agent on Mazed, built as a **separate small service**.
+It does not change `service.py`, `api.py` or `only_local`. It listens on `127.0.0.1` at
+`VOICE_PORT` (default 8770) and talks to the main service only through its public HTTP API
+on `127.0.0.1:APPRENTICE_PORT`, the same way `mcp_server.py` does. A tunnel, if any, points
+at the gateway only, never at the service.
+
+Every gateway request needs the header `X-Voice-Key` equal to `APPRENTICE_VOICE_KEY`.
+Loopback is not exempt, because through a tunnel every caller looks local. Without that
+variable set, the gateway refuses to start.
+
+The agent is used in two ways, for records that need a person. It calls an **expert** (an
+accountant, an approver) to clear up what the service could not decide, and a **submitter**
+(whoever has the invoice) to supply a missing value, or one the application refused. Calls
+are in English. The application may be English or German. The application's own words are
+quoted unchanged, and translated aloud only when the application's language differs from
+the call's. A relayed decision always names the application's original option or button.
+The person decides; the agent relays. That is the same principle as `apprentice_answer`.
+
+How calls are placed, how the agent speaks, and the demo are in `docs/knowledge/VOICE.md`.
+This section is the contract: the case, the decision, and the routes.
+
+### A case
+
+One record waiting for a person, as the gateway gives it to the agent. The full record is
+not in the case. The agent gets the summary only.
+
+```json
+{
+  "id": "<job id>",
+  "skill": "book_invoice",
+  "kind": "format",
+  "route": "submitter",
+  "summary": "Papier & Druck Wien, invoice PD-2026-0431, 75.50",
+  "app_language": "de",
+  "text": "'invoice_date' (BelDat): date '03/12/2026' is not in the taught format YYYY-MM-DD.",
+  "text_source": "service",
+  "field": "invoice_date",
+  "label": "BelDat",
+  "value": "03/12/2026",
+  "answer": "option",
+  "options": [
+    {"say": "2026-12-03", "send": "2026-12-03"},
+    {"say": "2026-03-12", "send": "2026-03-12"}
+  ],
+  "may_always": false,
+  "since": "<when the record started waiting>"
+}
+```
+
+- `id` is the job id. `since` is when that record started waiting.
+- `kind` is one of `format`, `missing`, `unmapped`, `question`, `mismatch`, `refused_fixable`.
+- `route` is `expert` or `submitter`.
+- `text_source` is `application` when `text` is the application's own words, never rewritten,
+  and `service` when `text` is the service's own sentence.
+- `answer` is `option` or `value`. For `option` the person picks one of `options`: `say` is
+  what is read out, in the application's words for its own options, and `send` is what is
+  relayed. For `value` the person gives a new value and `options` is empty.
+- `summary` is built from the skill's `summary_fields` (below). `app_language` is the
+  application's language.
+
+### A decision
+
+What the agent relays after the person answered and confirmed. One of these two objects:
+
+```json
+{
+  "option": "<one send value>",
+  "always": false,
+  "call_id": "<the call>",
+  "heard": "<what the person said, at most 200 characters>"
+}
+```
+
+```json
+{
+  "value": "<text>",
+  "always": false,
+  "call_id": "<the call>",
+  "heard": "<what the person said, at most 200 characters>"
+}
+```
+
+`option` is used when the case's `answer` is `option`, and it is one `send` value from that
+case. `value` is used when the case's `answer` is `value`. `heard` is at most 200 characters.
+`always` is true only when the case's `may_always` is true.
+
+### From a job to a case
+
+These rules are the whole mapping.
+
+| Kind | The job | Route | Answer |
+| --- | --- | --- | --- |
+| `format` | `needs_review` at intake, problem kind `format` | submitter | `option` for an ambiguous date: both readings, in ISO form. `value` for every other format problem |
+| `missing` | `needs_review` at intake, problem kind `missing` | submitter | `value` |
+| `unmapped` | `needs_review` at intake, problem kind `unmapped` | expert | `option`. The options are the problem's `options`: the control's options, in the application's words |
+| `question` | `needs_review`, with `question` and `buttons` | expert | `option`. `text` is the question, `text_source` is `application`, and the options are the buttons |
+| `mismatch` | `needs_review`, with `mismatch` | expert | `option`. Two options: "use the application's value" (`send` `use_application`) and "hold it" (`send` `hold`) |
+| `refused_fixable` | `rejected`, and its message matches one of the skill's `rules` whose `outcome` is `rejected` and which names a `field` | submitter | `value`. `text` is the application's message. On the demo skill this is E012 (`iban`) and E002 (`supplier_no`) |
+
+`text_source` is `service` for `format`, `missing` and `unmapped` (the service's problem
+sentence) and for `mismatch` (the service's comparison). It is `application` for `question`
+and `refused_fixable`.
+
+Anything else stays on the review page and is never called about: a problem of kind
+`incomplete`, `unknown_field` or `option`, a job in `error`, and a job that was `dismissed`.
+
+`may_always` is true for `question`, unless the question matches one of the skill's
+`never_always` patterns. The default patterns are `*Freigabe*`, `*approval*` and `*limit*`
+(`*` matches any text). Every other kind has `may_always` false. An `unmapped` answer
+becomes a lookup entry, which is remembered anyway. A `format`, `missing`, `mismatch` or
+`refused_fixable` answer is about this record only.
+
+### From a decision to the service
+
+These are the only calls the gateway makes for a decision. `{id}` is the case id, which is
+the job id.
+
+| Kind | What the gateway posts |
+| --- | --- |
+| `format`, `missing`, `refused_fixable` | `POST /api/jobs/{id}/retry` with `{"record": <the job's record with the field set to the relayed value>}` |
+| `unmapped` | retry `{"mapping": {"field", "code": <the record's value>, "option": <send>}}` |
+| `question` | retry `{"answer": {"question": <text>, "press": <send>, "always": <always>}}` |
+| `mismatch`, send `use_application` | retry `{"record": <the record with the field set to the application's value>}` |
+| `mismatch`, send `hold` | `POST /api/jobs/{id}/dismiss` |
+
+`POST /voice/cases/{id}/decide` then waits up to 90 seconds and returns the result after
+the record ran again. Two refusals, both with `ok` false:
+
+- **422**, with a `say` the agent can read aloud: the `option` was not one that was offered,
+  or `always` is true when `may_always` is false.
+- **409**, `say` "This record was already decided.": the job is no longer waiting.
+
+### Per-skill voice settings
+
+They live in area E's own file, `voice/settings.json`, keyed by skill name, so the contract
+format (`skill.json`, area B) stays unchanged.
+
+```json
+{
+  "book_invoice": {
+    "app_language": "de",
+    "summary_fields": ["supplier_name", "invoice_no", "net_amount"],
+    "never_always": ["*Freigabe*"]
+  }
+}
+```
+
+When a skill has no entry: `app_language` is `"unknown"`, the summary is the first three
+required inputs, and `never_always` is the default patterns above.
+
+### Gateway routes
+
+Every answer is JSON and carries `ok` and `say`. `say` is one plain-English sentence the
+agent can read aloud. Nothing else exists.
+
+- `GET /voice/cases?route=expert|submitter` — the open cases for that route.
+- `GET /voice/cases/{id}` — one case.
+- `POST /voice/cases/{id}/decide` — the decision. The result after the record ran again,
+  waiting up to 90 seconds.
+- `GET /voice/skills/{name}/schema` — that skill's record schema.
+- `POST /voice/skills/{name}/check` — runs `prepare` from `understand.py` on a record and
+  returns the problems. Nothing is queued and the screen is not touched. This is not a call
+  to the service: the gateway reads the skill with `GET /api/skills/{name}` and runs
+  `prepare` itself.
+- `POST /voice/skills/{name}/run` — proxies `POST /api/skills/{name}/run?wait=true`.
+- `GET /voice/health` — the gateway is up.
+
+The only calls the gateway makes to the service:
+
+- `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/skills/{name}`
+- `POST /api/jobs/{id}/retry`, `POST /api/jobs/{id}/dismiss`
+- `POST /api/skills/{name}/run?wait=true`
+
+It never calls teach, lab, research, describe, rules, app launch, jobs/clear, deleting a
+skill, queue resume, or anything under `/guest`.
+
 ## Limits known today
 
 - One target window per skill; no multi-window flows, no scrolling lists or grids as inputs.
