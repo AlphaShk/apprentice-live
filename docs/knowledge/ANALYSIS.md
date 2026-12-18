@@ -96,35 +96,76 @@ Returns `(steps, app_changes, last_user_event)`.
 
 ## 4. The transform vocabulary (`transforms.py`)
 
-A chain is a list of ops applied in order. The result is always a string (non-strings are
-passed through `canon`). The vocabulary is **closed**: no op may guess.
+`apply_chain(value, chain)` applies the ops left to right. The value comes first and the
+chain second. The result is always a string (a non-string result goes through `canon`).
+An empty chain returns a string unchanged and any other value through `canon`. A chain of
+only `text` does the same. The vocabulary is **closed**: no op may guess.
 
 **canon(value)**: canonical text of a scalar so that `20`, `20.0` and `"20"` are the same
-key: `None` -> `""`, booleans -> `"true"`/`"false"`, numbers -> normalised plain decimal
-(no exponent, `-0` -> `0`), strings stripped.
+key. `None` gives `""`. Booleans are checked before numbers, because a boolean is a kind of
+integer: `True` gives `"true"` and `False` gives `"false"`. An integer is its decimal text.
+A float is a plain decimal with no exponent and no trailing zeros (`20.0` gives `"20"`,
+`1234.50` gives `"1234.5"`, `100.0` gives `"100"`, `0.0000001` gives `"0.0000001"`,
+`-0.0` gives `"0"`). A string is stripped of every Unicode whitespace character, including
+the no-break space U+00A0 and the narrow no-break space U+202F. Anything else raises
+`Unclear`. The value is not stringified.
 
 | Op | Parameters | Does | Raises `Unclear` when |
 | --- | --- | --- | --- |
-| `text` | - | value as is (non-strings via `canon`) | never |
-| `trim` | - | strip whitespace | never |
-| `upper` / `lower` | - | case change | never |
-| `strip_spaces` | - | remove all whitespace | never |
-| `group` | `size` (default 4) | remove whitespace, then insert a space every `size` chars (IBAN style) | never |
-| `date` | `in`, `out` (strftime formats) | parse with `in`, write with `out` | the text does not parse with exactly `in`. Message names the taught format with a human label, e.g. "date '03/12/2026' is not in the taught format YYYY-MM-DD" |
-| `decimal` | `decimal_sep` (default `,`), `thousands_sep` (default empty), `places` (default 2) | format a number | input is a boolean; input text is not the **plain machine form** (optional sign, digits, at most one `.`): `"1.234,50"` and `"1,234.50"` are ambiguous and refused; the number has more decimals than `places` (never rounds) |
-| `bool` | - | to `"on"`/`"off"` | value is not one of true/1/yes/y/ja/j/on or false/0/no/n/nein/off/empty (case-insensitive) |
-| `map` | `map` {code: screen text}, optional `inferred`, `proposed_by_model`, `taught_by_person` (lists of codes) | look up `canon(value)`, then a case-insensitive match | the code is not in the table; message lists the known codes |
+| `text` | - | a string left untouched, spaces included; any other value left unchanged | never |
+| `trim` | - | a non-string goes through `canon`, then Unicode whitespace is stripped | never |
+| `upper` / `lower` | - | a non-string goes through `canon`, then the case changes | never |
+| `strip_spaces` | - | a non-string goes through `canon`, then every Unicode whitespace character is deleted | never |
+| `group` | `size` (default 4) | a non-string goes through `canon`; whitespace is removed; a space is inserted every `size` characters from the left. The last group may be shorter. `size` below 1 is a `ValueError` | never |
+| `date` | `in`, `out` (human labels) | `canon` the value, parse `in`, write `out` zero-padded | `in` or `out` is missing or blank; the text does not match; the date is impossible; leftover text remains; the output asks for a time the input format does not have. Message: "date '03/12/2026' is not in the taught format YYYY-MM-DD" |
+| `decimal` | `decimal_sep` (default `,`), `thousands_sep` (default empty), `places` (default 2). A missing key keeps its default | format a number. Group the integer part in threes from the right. `places` 0 writes no decimal mark. Minus zero has no sign | a boolean ("expected a number, got True"); another non-number ("expected a number, got a list", or "expected a number, got None"); text that is not a plain machine number ("amount '1.234,50' is not a plain number like 1234.50"); more significant decimal places than `places` ("amount 12.345 has more than 2 decimal places"). Text is single-quoted. A number is bare. Never rounds |
+| `bool` | - | `canon`, then lower case, to `"on"` or `"off"` | the value is not on (true, 1, yes, y, ja, j, on) or off (false, 0, no, n, nein, off, empty). A string is single-quoted as given ("'maybe' is not a yes/no value"). A number is bare ("2 is not a yes/no value") |
+| `map` | `map` {code: screen text}. Optional `inferred`, `proposed_by_model` and `taught_by_person` are ignored for the lookup | `canon(value)` against `canon(key)` exactly, then one case-insensitive match. Return the screen text | the code is missing, or several keys differ only by case. Message: "'NET14' has no known equivalent on the screen (known: NET30, NET60)". Codes are sorted. An empty table says "(known: none)". A number is shown with no quotes |
 
-An unknown op name is a programming error (`ValueError`), not `Unclear`.
+An unknown op name is a programming error: `ValueError` with the message "unknown transform op 'foo'".
+An unknown date label is a `ValueError` too. A missing or blank date label is `Unclear`.
 
-Date formats tried. Input: `%Y-%m-%d`, `%Y-%m-%dT%H:%M:%S`, `%d.%m.%Y`, `%Y%m%d`, `%d/%m/%Y`,
-`%m/%d/%Y`. Output: `%d.%m.%Y`, `%d.%m.%y`, `%d/%m/%Y`, `%m/%d/%Y`, `%Y-%m-%d`, `%Y%m%d`,
-`%d%m%Y`, `%d%m%y`. Each has a human label (`DD.MM.YYYY` etc.) used in messages and docs.
+`text` does not trim a string. `trim`, `upper`, `lower`, `strip_spaces` and `group` send a non-string through `canon` first, so `4711.0` through `trim` gives `"4711"`.
 
-**describe_chain** gives the one-line human description shown in the UI, the script header
-and comments: `date YYYY-MM-DD -> DD.MM.YYYY`, `number -> 1.234,50 style` (formats 1234.5
-with the op's settings as the sample), `lookup (4 values)`, `yes/no -> check box`,
-`groups of 4`, other ops by name; an empty or text-only chain is `as is`.
+Whitespace means every Unicode space. `strip_spaces` then `upper` on "at61 1904" plus U+00A0 plus "300" gives "AT611904300".
+`group` on "AT611904300234573201" gives "AT61 1904 3002 3457 3201".
+
+`in` and `out` are these labels, in either direction: YYYY-MM-DD, YYYY-MM-DDTHH:MM:SS, DD.MM.YYYY, DD.MM.YY, YYYYMMDD, DD/MM/YYYY, MM/DD/YYYY, DDMMYYYY, DDMMYY.
+A separated format accepts a missing leading zero, so "2026-1-5" read as YYYY-MM-DD and written as DD.MM.YYYY is "05.01.2026". Hour, minute and second may be one or two digits.
+A format with no separators needs the exact digit width. YYYYMMDD and DDMMYYYY are 8 digits. DDMMYY is 6 digits.
+The number 20261203 read as YYYYMMDD and written as DD.MM.YY is "03.12.26".
+Output is always zero-padded. A two-digit year on output is the year modulo 100, zero-padded.
+A two-digit year on input (DD.MM.YY and DDMMYY) is the year 2000-2099.
+If the output has a time and the input format does not, raise `Unclear`. The time is written only when the input format has a time. If the input has a time and the output does not, the time is dropped.
+An impossible date such as "2026-02-30", or leftover text such as "2026-12-03T10:00:00Z" read as YYYY-MM-DDTHH:MM:SS, is `Unclear`.
+
+Decimal text is trimmed, then read as a plain machine number: an optional leading + or -, digits, and at most one dot, which may sit at either end.
+"+5", ".5", "5." and " 12 " become "5,00", "0,50", "5,00" and "12,00" with the defaults.
+Exponents and grouped text ("1e3", "1.234,50", "1,234.50", "12,50") are refused.
+A float is read from its shortest text, so 86.4 becomes "86,40", and 0.1+0.2 is refused.
+Decimal places are counted after trailing zeros are stripped. Extra zeros stay in range: "2750.000" becomes "2750,00", and "12.0" with `places` 0 becomes "12".
+The sign is written in front. The absolute integer part is grouped from the right with `thousands_sep`. An empty thousands separator leaves the digits together.
+`places` 0 writes no decimal separator. Minus zero with the default separators is "0,00".
+1481.40 with U+00A0 as the thousands separator is "1" + U+00A0 + "481,40". "12500" in that style is "12" + U+00A0 + "500,00".
+-1234.5 with a comma decimal mark and a dot thousands mark is "-1.234,50". 1481.40 in that style is "1.481,40".
+1234567 with a dot decimal mark and an apostrophe thousands mark is "1'234'567.00".
+
+" Yes " is on. 1.0 is on. None is off. True is on and False is off. "false" is off.
+
+20, 20.0 and "20" find the same map key, whether that key is written as 20 or as "20".
+A case-insensitive match is used only when no exact canon key matched. Several keys that differ only by case raise `Unclear`.
+
+**describe_chain** is the one-line description shown in the UI, the script header and comments.
+Text ops are skipped. The remaining parts are joined with ", ".
+An empty chain, or only text ops, is "as is".
+A date is "date YYYY-MM-DD -> DD.MM.YYYY". A missing side is "?" and describing it does not raise.
+A bool is "yes/no -> check box".
+One map entry is "lookup (1 value)". Any other count, including 0, is "lookup (N values)".
+A group is "groups of 4", using its size. The default size is 4.
+A decimal is "number -> SAMPLE style". SAMPLE is that op applied to 1234.5, and to the integer 1234 when `places` is 0, so a places-0 description does not raise.
+With places 3, a U+00A0 thousands separator and a comma decimal mark, the line is "number -> 1" + U+00A0 + "234,500 style".
+With a comma decimal mark and a dot thousands mark the line is "number -> 1.234,50 style".
+Any other op is its name with underscores written as spaces, such as "strip spaces".
 
 ---
 
