@@ -6,264 +6,595 @@
 <title>Apprentice</title>
 <style>
   :root {
-    --ink: #1c1915;
-    --paper: #f6f3ec;
-    --card: #fffdf8;
-    --line: #e4dccf;
-    --quiet: #5e584f;
-    --green: #1c6b45;
-    --green-bg: #e5f4eb;
-    --red: #8e2b2b;
-    --red-bg: #f8e6e4;
-    --amber: #8a5a00;
-    --amber-bg: #f8efd4;
-    --blue: #1d4e89;
-    --blue-bg: #e5eef8;
-    --grey: #5c5852;
-    --grey-bg: #eeeae3;
+    color-scheme: light;
+    --bg: #f2f2f2;
+    --surface: #ffffff;
+    --surface-2: #f7f7f7;
+    --surface-3: #ebebeb;
+    --border: #dedede;
+    --border-strong: #b5b5b5;
+    --text: #111111;
+    --text-2: #555555;
+    --text-3: #8c8c8c;
+    --ink: #111111;
+    --on-ink: #ffffff;
+    --rec: #e4002b;
+    --ok: #007a4d;   --ok-bg: #e5f3ec;
+    --bad: #d0021b;  --bad-bg: #fce8ea;
+    --warn: #8f5b00; --warn-bg: #fcf1d6; --warn-dot: #f0a500;
+    --info: #0050c8; --info-bg: #e6eefb;
+    --err: #7a0019;  --err-bg: #f5e3e6;
+    --mute: #555555; --mute-bg: #ebebeb;
+    --faint: #8c8c8c; --faint-bg: #f2f2f2;
+    --sans: "Helvetica Neue", Helvetica, Arial, "Segoe UI", sans-serif;
+    --mono: Consolas, "SF Mono", "Cascadia Mono", ui-monospace, monospace;
   }
-  * { box-sizing: border-box; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #0d0d0d;
+      --surface: #151515;
+      --surface-2: #1b1b1b;
+      --surface-3: #242424;
+      --border: #2b2b2b;
+      --border-strong: #454545;
+      --text: #f2f2f2;
+      --text-2: #b0b0b0;
+      --text-3: #777777;
+      --ink: #f2f2f2;
+      --on-ink: #111111;
+      --rec: #ff2d4b;
+      --ok: #2fbf71;   --ok-bg: rgba(47, 191, 113, 0.12);
+      --bad: #ff4d5e;  --bad-bg: rgba(255, 77, 94, 0.12);
+      --warn: #f0b429; --warn-bg: rgba(240, 180, 41, 0.12); --warn-dot: #f0b429;
+      --info: #5b9bff; --info-bg: rgba(91, 155, 255, 0.12);
+      --err: #ff8a95;  --err-bg: rgba(255, 138, 149, 0.1);
+      --mute: #b0b0b0; --mute-bg: #242424;
+      --faint: #777777; --faint-bg: #1b1b1b;
+    }
+  }
+
+  * { box-sizing: border-box; border-radius: 0; }
   body {
     margin: 0;
-    font: 18px/1.45 "Segoe UI", "Helvetica Neue", sans-serif;
-    color: var(--ink);
-    background: var(--paper);
+    font: 14px/1.5 var(--sans);
+    color: var(--text);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
   }
-  header {
+  [hidden] { display: none !important; }
+  h1, h2, h3, h4 { margin: 0; }
+  p { margin: 0; }
+  a { color: var(--text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+  ::selection { background: var(--ink); color: var(--on-ink); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border: 3px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- top bar ---------- */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 16px;
-    padding: 16px 24px;
-    background: #221e1a;
-    color: #f6f3ec;
+    height: 56px;
+    padding: 0 28px;
+    background: #111;
+    color: #fff;
+    border-bottom: 1px solid var(--border-strong);
   }
-  header h1 { margin: 0; font-size: 32px; font-weight: 650; letter-spacing: 0.01em; }
-  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
-  .pill { border-radius: 999px; padding: 6px 12px; font-size: 16px; background: #3a342c; }
-  .pill.green { background: var(--green); color: white; }
-  .pill.red { background: var(--red); color: white; }
-  .pill.grey { background: #6b6560; color: white; }
-  #paused {
-    display: flex;
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #fff; }
+  .logo::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); }
+  .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex;
     align-items: center;
-    gap: 12px;
-    margin: 12px 24px 0;
-    padding: 12px 16px;
-    background: var(--amber-bg);
-    color: var(--amber);
-    border-radius: 10px;
+    gap: 8px;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    color: #d6d6d6;
+    background: #222;
+    border: 1px solid #333;
+    white-space: nowrap;
   }
-  #paused[hidden] { display: none; }
+  .pill::before { content: ""; width: 8px; height: 8px; background: #777; }
+  .pill.green { color: #fff; }
+  .pill.green::before { background: #2fbf71; }
+  .pill.red { color: #fff; }
+  .pill.red::before { background: #ff2d4b; }
+  .pill.model::before { background: #d6d6d6; }
+
+  /* ---------- shell ---------- */
+  .shell { max-width: 1640px; margin: 0 auto; padding: 24px 28px 56px; }
   .panels {
     display: grid;
-    grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.3fr) minmax(280px, 1fr);
-    gap: 16px;
-    padding: 16px 24px;
+    grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+    grid-template-areas: "teach learned" "use learned";
+    gap: 20px;
     align-items: start;
   }
-  section {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 16px;
+  #teach { grid-area: teach; }
+  #use { grid-area: use; }
+  #learned {
+    grid-area: learned;
+    align-self: stretch;
+    contain: size;
+    min-height: 600px;
+    display: flex;
+    flex-direction: column;
   }
-  section h2 { margin: 0 0 12px; font-size: 24px; }
-  label { display: block; margin: 10px 0 4px; color: var(--quiet); font-size: 15px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--ink);
+  }
+  .card-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 0; }
+  .card-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.2; }
+  .card-head .sub { margin-top: 2px; font-size: 13px; color: var(--text-3); }
+  .card-head .grow { flex: 1; min-width: 0; }
+  .card-body { padding: 16px 20px 20px; }
+  .divider { height: 1px; margin: 20px 0 4px; background: var(--border); }
+
+  /* ---------- form ---------- */
+  label { display: block; margin: 14px 0 6px; color: var(--text); font-size: 13px; font-weight: 700; }
+  label .opt { color: var(--text-3); font-weight: 400; }
   input[type="text"], select, textarea {
     width: 100%;
-    font: 16px/1.4 Consolas, "Courier New", monospace;
-    color: var(--ink);
-    background: white;
-    border: 1px solid #d9d0c3;
-    border-radius: 8px;
-    padding: 8px;
+    font: 14px/1.45 var(--sans);
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    padding: 8px 11px;
   }
-  textarea { min-height: 140px; resize: vertical; }
-  button, .file {
-    font: 16px/1.2 "Segoe UI", sans-serif;
-    padding: 8px 14px;
-    border-radius: 8px;
-    border: 1px solid #c9bfb0;
-    background: white;
-    color: var(--ink);
+  input[type="text"] { height: 40px; font-family: var(--mono); font-size: 13.5px; }
+  input[type="text"]::placeholder, textarea::placeholder { color: var(--text-3); }
+  select {
+    height: 40px;
+    padding-right: 34px;
+    appearance: none;
+    -webkit-appearance: none;
     cursor: pointer;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--text) 50%),
+      linear-gradient(135deg, var(--text) 50%, transparent 50%);
+    background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
   }
-  button:disabled { opacity: 0.45; cursor: default; }
-  button.primary { background: #221e1a; color: white; border-color: #221e1a; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
-  .err { min-height: 1.2em; margin: 4px 0 0; color: var(--red); font-size: 15px; }
-  .quiet { color: var(--quiet); font-size: 15px; }
-  .banner {
-    margin: 8px 0;
-    padding: 10px 12px;
-    background: var(--blue-bg);
-    color: var(--blue);
-    border-radius: 8px;
+  textarea {
+    min-height: 150px;
+    resize: vertical;
+    font: 12.5px/1.55 var(--mono);
+    background: var(--surface-2);
   }
-  #watch[hidden] { display: none; }
-  table { width: 100%; border-collapse: collapse; font-size: 16px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--quiet); font-weight: 600; font-size: 14px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  button, .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 38px;
+    margin: 0;
+    padding: 0 16px;
+    font: 700 13.5px/1 var(--sans);
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  button:hover, .btn:hover { border-color: var(--ink); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button:disabled:hover { border-color: var(--border-strong); }
+  button.primary { color: var(--on-ink); background: var(--ink); border-color: var(--ink); }
+  button.primary:hover { background: var(--text-2); border-color: var(--text-2); }
+  button.primary:disabled:hover { background: var(--ink); border-color: var(--ink); }
+  button.stop { color: #fff; background: var(--rec); border-color: var(--rec); }
+  button.stop:hover { filter: brightness(0.9); }
+  button.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+  button.ghost:hover { color: var(--text); border-color: var(--border-strong); }
+  button.danger:hover { color: var(--bad); border-color: var(--bad); }
+  button.wide { width: 100%; height: 42px; }
+  button.icon { width: 36px; padding: 0; }
+  .rec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--rec); }
+  svg.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .row.split { justify-content: space-between; }
+  .err { margin: 6px 0 0; color: var(--bad); font-size: 13px; }
+  .err:empty { display: none; }
+  .quiet { color: var(--text-3); font-size: 13px; }
+  .hint { margin-top: 6px; color: var(--warn); font-size: 12.5px; }
+  .hint:empty { display: none; }
+  .file-name { color: var(--text-3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+  .note-ok { color: var(--ok); font-size: 13px; font-weight: 700; }
+  .note-ok:empty { display: none; }
+
+  /* ---------- notices ---------- */
+  .notice { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid; font-size: 14px; }
+  .notice.warn { margin-bottom: 20px; color: var(--text); background: var(--warn-bg); border-color: var(--warn-dot); }
+  .notice.warn svg { color: var(--warn); }
+  .notice .grow { flex: 1; }
+  .banner { margin: 12px 0 0; padding: 10px 12px; background: var(--info-bg); color: var(--info); font-size: 13px; }
+  .rec-banner { margin-top: 16px; padding: 14px 16px; background: var(--bad-bg); border: 1px solid var(--rec); }
+  .rec-title { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--rec); font-size: 15px; }
+  .rec-title .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: blink 1s steps(2, start) infinite; }
+  .rec-banner p { margin-top: 4px; color: var(--text); font-size: 13.5px; }
+  .progress { margin-top: 12px; padding: 12px 14px; background: var(--info-bg); color: var(--text); font-size: 13px; }
+  .progress .bar { height: 4px; margin-top: 10px; background: var(--border); overflow: hidden; }
+  .progress .bar span { display: block; height: 100%; background: var(--info); transition: width 0.4s ease; }
+
+  /* ---------- learned ---------- */
+  .toolbar { display: flex; gap: 8px; align-items: center; padding: 16px 20px 0; }
+  .toolbar select { flex: 1; min-width: 0; }
+  .toolbar-notes { padding: 0 20px; }
+  #learned-body { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 20px; margin-top: 16px; border-top: 1px solid var(--border); }
+  .skill-hero { padding: 20px 0 4px; }
+  .skill-hero h3 { font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; }
+  .skill-hero .desc { margin-top: 6px; color: var(--text-2); }
+  .skill-hero .summary { margin-top: 12px; color: var(--text-2); font-size: 13.5px; max-width: 90ch; }
+  .tags { display: flex; flex-wrap: wrap; gap: 0; margin-top: 14px; border: 1px solid var(--border); width: fit-content; max-width: 100%; }
+  .tag { display: inline-flex; flex-direction: column; gap: 2px; padding: 8px 16px 8px 12px; font-size: 12px; color: var(--text-3); border-right: 1px solid var(--border); }
+  .tag:last-child { border-right: 0; }
+  .tag b { color: var(--text); font-size: 15px; font-weight: 700; }
+  .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin: 18px -20px 16px;
+    padding: 0 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .tabs button {
+    height: 44px;
+    padding: 0 14px;
+    margin-bottom: -1px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--text-3);
+  }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--ink); }
+  .tabs .count { margin-left: 2px; padding: 1px 6px; background: var(--surface-3); color: var(--text-2); font-size: 11.5px; }
+  .tabs .spacer { flex: 1; }
+  .tabs button.copy { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-size: 12.5px; margin: 0; }
+  .tabs button.copy:hover { border-color: var(--ink); }
+  .pane h4 { margin: 24px 0 10px; font-size: 14px; font-weight: 700; color: var(--text); }
+  .pane textarea.mono { min-height: 440px; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .flow .sep { color: var(--text-3); font-size: 12px; padding: 0 2px; }
+  .stepchip { display: inline-flex; align-items: center; height: 26px; padding: 0 8px; background: var(--surface-3); font: 12px/1 var(--mono); color: var(--text); }
+  .stepchip.key { font-weight: 700; background: var(--surface); border: 1px solid var(--border-strong); border-bottom-width: 3px; }
+  .callout { margin-top: 14px; padding: 11px 14px; background: var(--surface-2); color: var(--text); font-size: 13.5px; white-space: pre-line; border: 1px solid var(--border); }
+  .callout b { font-weight: 700; }
+  .callout.ok { background: var(--ok-bg); border-color: var(--ok); }
+  .callout.bad { background: var(--bad-bg); border-color: var(--bad); }
+  .callout.warn { background: var(--warn-bg); border-color: var(--warn-dot); }
+  .callout.err { background: var(--err-bg); border-color: var(--err); }
+  .notes p { margin-top: 6px; }
+
+  /* ---------- tables ---------- */
+  .table-scroll { overflow: auto; border: 1px solid var(--border); background: var(--surface); }
+  #table-wrap .table-scroll { max-height: min(640px, 70vh); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    border-bottom: 2px solid var(--ink);
+  }
+  th::first-letter { text-transform: uppercase; }
+  td.mono, .mono-text { font-family: var(--mono); font-size: 12.5px; }
+  td.strong { font-weight: 700; color: var(--text); }
+  td.dim { color: var(--text-2); }
   tr.record { cursor: pointer; }
-  tr.record:hover { background: #faf6ef; }
-  .chip {
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 15px;
+  tr.record:hover td { background: var(--surface-2); }
+  tr.record.sel td { background: var(--surface-3); }
+  tr.record.sel td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
+  .aid { margin-top: 2px; color: var(--text-3); font: 11.5px/1.4 var(--mono); }
+  .badge { display: inline-block; margin: 2px 0 0 6px; padding: 1px 6px; border: 1px solid var(--border-strong); color: var(--text-2); font-size: 11.5px; vertical-align: 1px; }
+  .records-table td { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  .records-table td.msg { white-space: normal; min-width: 260px; max-width: 440px; }
+  .records-table td.msg div { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-2); }
+  .records-table td.time { color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .skilltag { display: inline-block; padding: 2px 6px; background: var(--surface-3); color: var(--text-2); font: 12px/1.5 var(--mono); }
+
+  /* ---------- statuses ---------- */
+  .st-ok { --c: var(--ok); --c-bg: var(--ok-bg); --c-dot: var(--ok); }
+  .st-rejected { --c: var(--bad); --c-bg: var(--bad-bg); --c-dot: var(--bad); }
+  .st-review { --c: var(--warn); --c-bg: var(--warn-bg); --c-dot: var(--warn-dot); }
+  .st-error { --c: var(--err); --c-bg: var(--err-bg); --c-dot: var(--err); }
+  .st-running { --c: var(--info); --c-bg: var(--info-bg); --c-dot: var(--info); }
+  .st-queued { --c: var(--mute); --c-bg: var(--mute-bg); --c-dot: var(--text-2); }
+  .st-dismissed { --c: var(--faint); --c-bg: var(--faint-bg); --c-dot: var(--border-strong); }
+  .st-all { --c: var(--text); --c-bg: var(--surface-3); --c-dot: var(--text); }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 24px;
+    padding: 0 8px;
+    background: var(--c-bg);
+    color: var(--c);
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
   }
-  .chip.on { outline: 2px solid var(--ink); }
-  .status { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 14px; }
-  .st-ok { background: var(--green-bg); color: var(--green); }
-  .st-rejected { background: var(--red-bg); color: var(--red); }
-  .st-review { background: var(--amber-bg); color: var(--amber); }
-  .st-error { background: #f3e4e2; color: #6e3a36; }
-  .st-running { background: var(--blue-bg); color: var(--blue); animation: pulse 1.2s ease-in-out infinite; }
-  .st-queued { background: var(--grey-bg); color: var(--grey); }
-  .st-dismissed { background: #f3f1ed; color: #8a847c; }
-  @keyframes pulse { 50% { opacity: 0.55; } }
-  .badge {
-    display: inline-block;
-    margin-left: 6px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--grey-bg);
-    color: var(--quiet);
-    font-size: 13px;
-  }
-  .aid { color: #8a847c; font-size: 13px; }
-  .tabs { display: flex; gap: 6px; margin-top: 12px; }
-  .tabs button.on { background: #221e1a; color: white; }
-  pre, textarea.mono {
-    font: 14px/1.4 Consolas, "Courier New", monospace;
-    white-space: pre-wrap;
-    word-break: break-word;
-    background: #f7f4ee;
-    border-radius: 8px;
-    padding: 10px;
-  }
-  #records { margin: 0 24px 24px; }
+  .status::before { content: ""; width: 8px; height: 8px; background: var(--c-dot); }
+  .status.st-running::before { animation: blink 1s steps(2, start) infinite; }
+  .status.lg { height: 30px; padding: 0 12px; font-size: 14px; }
+  @keyframes blink { 50% { opacity: 0.2; } }
+  .chips { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--border-strong); width: fit-content; max-width: 100%; }
+  .chip { height: 34px; padding: 0 12px; gap: 8px; border: 0; border-right: 1px solid var(--border-strong); color: var(--text); font-size: 13px; }
+  .chip:last-child { border-right: 0; }
+  .chip:hover { background: var(--surface-2); }
+  .chip::before { content: ""; width: 8px; height: 8px; background: var(--c-dot); }
+  .chip.st-all::before { display: none; }
+  .chip .count { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .chip.zero { color: var(--text-3); }
+  .chip.zero::before { opacity: 0.4; }
+  .chip.on, .chip.on:hover { color: var(--on-ink); background: var(--ink); }
+  .chip.on .count { color: var(--on-ink); opacity: 0.7; }
+
+  .empty { display: grid; place-items: center; gap: 8px; padding: 48px 16px; text-align: center; color: var(--text-3); font-size: 13.5px; }
+  .empty .ring { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border-strong); color: var(--text-2); }
+  .empty .ring svg { width: 20px; height: 20px; }
+  .empty b { color: var(--text); font-weight: 700; font-size: 15px; }
+
+  /* ---------- records ---------- */
+  #records { margin-top: 20px; }
+  .records-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+
+  /* ---------- drawer ---------- */
+  .scrim { position: fixed; inset: 0; z-index: 3; background: rgba(0, 0, 0, 0.4); opacity: 0; pointer-events: none; transition: opacity 0.18s ease; }
+  .scrim.open { opacity: 1; pointer-events: auto; }
   #detail {
     position: fixed;
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(480px, 100%);
-    background: var(--card);
-    border-left: 1px solid var(--line);
-    box-shadow: -12px 0 32px rgba(28, 25, 21, 0.12);
-    padding: 18px 18px 48px;
-    overflow: auto;
-    transform: translateX(100%);
-    transition: transform 0.2s ease;
-    z-index: 3;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    width: min(580px, 100%);
+    background: var(--surface);
+    border-left: 3px solid var(--ink);
+    transform: translateX(104%);
+    transition: transform 0.22s ease;
   }
   #detail.open { transform: translateX(0); }
-  #detail h2 { font-size: 22px; }
-  figure { margin: 8px 0; }
-  figure img { max-width: 100%; border-radius: 8px; cursor: zoom-in; }
-  figure.large {
-    position: fixed;
-    inset: 0;
-    margin: 0;
-    background: rgba(28, 25, 21, 0.78);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 6;
-    cursor: zoom-out;
-  }
-  figure.large img { max-width: 92vw; max-height: 92vh; }
+  .drawer-head { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
+  .drawer-head h2 { font-size: 20px; font-weight: 700; }
+  .drawer-head .grow { flex: 1; min-width: 0; }
+  #detail-id { color: var(--text-3); font: 12px/1.4 var(--mono); }
+  .drawer-scroll { flex: 1; overflow: auto; padding: 4px 20px 40px; }
+  #follow-note { margin-top: 16px; }
+  .d-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; }
+  .d-hero .meta { color: var(--text-3); font-size: 13px; }
+  .d-stage { margin-top: 10px; color: var(--text-2); font-size: 13.5px; }
+  .d-section h3 { margin: 28px 0 10px; padding-bottom: 6px; font-size: 14px; font-weight: 700; border-bottom: 2px solid var(--ink); }
+  .problem { display: flex; gap: 8px; align-items: baseline; margin-top: 8px; font-size: 13.5px; color: var(--text-2); }
+  .problem code { flex: none; padding: 1px 6px; background: var(--surface-3); color: var(--text); font: 12px/1.5 var(--mono); }
+  .resolve { margin-top: 18px; padding: 16px; border: 1px solid var(--border-strong); background: var(--surface-2); }
+  .resolve h3 { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: var(--text); }
+  .resolve .question { margin-top: 6px; color: var(--text-2); }
+  .resolve textarea { margin-top: 12px; min-height: 190px; background: var(--surface); }
+  .resolve .mapping { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .resolve .mapping select { flex: 1; min-width: 0; }
+  .resolve .mapping-label { margin-top: 12px; font-size: 13px; color: var(--text-2); }
+  .resolve .mapping-label code { font: 700 12.5px var(--mono); color: var(--text); }
+  label.check { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--text-2); font-size: 13.5px; font-weight: 400; cursor: pointer; }
+  label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+  .kv { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .kv dt, .kv dd { margin: 0; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border); }
+  .kv dt { color: var(--text-3); font: 12.5px/1.6 var(--mono); padding-right: 20px; }
+  .kv dd { color: var(--text); word-break: break-word; }
+  figure { margin: 0; }
+  figure img { display: block; max-width: 100%; border: 1px solid var(--border); cursor: zoom-in; }
+  figure.large { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.88); cursor: zoom-out; }
+  figure.large img { max-width: 92vw; max-height: 92vh; border: 0; }
+  details.log { margin-top: 28px; border: 1px solid var(--border); }
+  details.log summary { padding: 10px 14px; cursor: pointer; font-weight: 700; font-size: 13.5px; color: var(--text); background: var(--surface-2); }
+  details.log .lines { max-height: 320px; overflow: auto; padding: 8px 14px 12px; font: 12px/1.7 var(--mono); color: var(--text-2); }
+  details.log .lines p { white-space: pre-wrap; word-break: break-word; }
+  pre { margin: 0; font: 12.5px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; background: var(--surface-2); border: 1px solid var(--border); padding: 12px 14px; color: var(--text); }
+  .api-pane pre + a { display: inline-block; margin: 10px 0 16px; }
+
   @media (max-width: 1100px) {
-    .panels { grid-template-columns: 1fr; }
-    header { align-items: flex-start; flex-direction: column; }
+    .panels { grid-template-columns: minmax(0, 1fr); grid-template-areas: "teach" "learned" "use"; }
+    #learned { contain: none; min-height: 0; }
+    #learned-body { overflow: visible; }
+    .tabs { position: static; overflow-x: auto; }
+  }
+  @media (max-width: 640px) {
+    .topbar { height: auto; padding: 12px 16px; flex-direction: column; align-items: flex-start; }
+    .shell { padding: 16px 16px 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
 </head>
 <body>
-<header>
-  <h1>Apprentice</h1>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <h1>Apprentice</h1>
+  </div>
   <div class="pills">
     <span id="worker-pill" class="pill grey">worker not connected</span>
-    <span id="model-pill" class="pill">no model key: offline matcher</span>
+    <span id="model-pill" class="pill model">no model key: offline matcher</span>
   </div>
 </header>
-<div id="paused" hidden>
-  <span id="paused-text"></span>
-  <button id="resume" type="button">Resume</button>
-  <p id="resume-err" class="err"></p>
-</div>
-<div class="panels">
-  <section id="teach">
-    <h2>1 Teach</h2>
-    <div class="row">
-      <button id="open-app" type="button">Open app</button>
-      <button id="reset-app" type="button">Reset app data</button>
-    </div>
-    <p id="launch-err" class="err"></p>
-    <label for="skill-name">Skill name</label>
-    <input id="skill-name" type="text" autocomplete="off" spellcheck="false">
-    <p id="name-hint" class="quiet"></p>
-    <label for="teach-example">Example record</label>
-    <textarea id="teach-example" spellcheck="false"></textarea>
-    <div class="row">
-      <button id="start-watch" class="primary" type="button">Start watching</button>
-    </div>
-    <p id="start-err" class="err"></p>
-    <div id="watch" hidden>
-      <p class="banner">Watching: do the task once in the application, then press Stop.</p>
-      <div class="row">
-        <button id="stop-watch" class="primary" type="button">Stop - I am done</button>
-        <button id="cancel-watch" type="button">Cancel</button>
+
+<main class="shell">
+  <div id="paused" class="notice warn" hidden>
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
+    <span id="paused-text" class="grow"></span>
+    <p id="resume-err" class="err"></p>
+    <button id="resume" type="button">Resume</button>
+  </div>
+
+  <div class="panels">
+    <section id="teach" class="card">
+      <div class="card-head">
+        <div class="grow">
+          <h2>Teach</h2>
+          <p class="sub">Do the task once while it watches</p>
+        </div>
       </div>
-      <p id="watch-err" class="err"></p>
-    </div>
-  </section>
-  <section id="learned">
-    <h2>2 What it learned</h2>
-    <label for="skill-select">Skill</label>
-    <select id="skill-select"></select>
-    <div class="row">
-      <button id="research" type="button">Research the app</button>
-    </div>
-    <p id="research-banner" class="banner" hidden></p>
-    <p id="research-err" class="err"></p>
-    <div id="learned-body"></div>
-  </section>
-  <section id="use">
-    <h2>3 Use it</h2>
-    <label for="one-record">One record</label>
-    <textarea id="one-record" spellcheck="false"></textarea>
-    <div class="row">
-      <button id="send-record" class="primary" type="button">Send record</button>
-    </div>
-    <p id="send-err" class="err"></p>
-    <label for="many-records">Many records</label>
-    <textarea id="many-records" spellcheck="false"></textarea>
-    <div class="row">
-      <input id="batch-file" class="file" type="file" accept=".csv,.json">
-      <button id="send-batch" class="primary" type="button">Send batch</button>
-    </div>
-    <p id="batch-note" class="quiet"></p>
-    <p id="batch-err" class="err"></p>
-  </section>
-</div>
-<section id="records">
-  <h2>Records</h2>
-  <div id="chips" class="row"></div>
-  <div class="row">
-    <button id="clear-list" type="button">Clear list</button>
+      <div class="card-body">
+        <label for="teach-app" style="margin-top:0">Application</label>
+        <select id="teach-app">
+          <option value="acme">ACME Business Manager 2003</option>
+          <option value="fibu">FIBU-EINGANG (invoices)</option>
+        </select>
+        <div class="row">
+          <button id="open-app" type="button">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 9h18"></path></svg>
+            Open app
+          </button>
+          <button id="reset-app" class="ghost danger" type="button">Reset app data</button>
+        </div>
+        <p id="launch-err" class="err"></p>
+        <label for="skill-name">Skill name</label>
+        <input id="skill-name" type="text" autocomplete="off" spellcheck="false" placeholder="type a name, e.g. new_vendor">
+        <p id="name-hint" class="hint"></p>
+        <label for="teach-example">Example record <span class="opt">· JSON</span></label>
+        <textarea id="teach-example" spellcheck="false" placeholder='{ "field": "the value you will type", ... }'></textarea>
+        <div class="row">
+          <button id="start-watch" class="primary wide" type="button"><span class="rec-dot"></span>Start watching</button>
+        </div>
+        <p id="start-err" class="err"></p>
+        <div id="watch" class="rec-banner" hidden>
+          <div class="rec-title"><span class="pulse"></span>Recording</div>
+          <p>Do the task once in the application, then press Stop.</p>
+          <div class="row">
+            <button id="stop-watch" class="stop" type="button">Stop — I am done</button>
+            <button id="cancel-watch" class="ghost" type="button">Cancel</button>
+          </div>
+          <p id="watch-err" class="err"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="learned" class="card">
+      <div class="card-head">
+        <div class="grow">
+          <h2>What it learned</h2>
+          <p class="sub">Fields, conversions and the rules the app enforces</p>
+        </div>
+      </div>
+      <div class="toolbar">
+        <label for="skill-select" class="visually-hidden">Skill</label>
+        <select id="skill-select"></select>
+        <button id="research" type="button">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          Research the app
+        </button>
+      </div>
+      <div class="toolbar-notes">
+        <div id="research-banner" class="progress" hidden></div>
+        <p id="research-err" class="err"></p>
+      </div>
+      <div id="learned-body"></div>
+    </section>
+
+    <section id="use" class="card">
+      <div class="card-head">
+        <div class="grow">
+          <h2>Use it</h2>
+          <p class="sub">Send records for it to enter</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <label for="one-record" style="margin-top:0">One record <span class="opt">· JSON</span></label>
+        <textarea id="one-record" spellcheck="false"></textarea>
+        <div class="row">
+          <button id="send-record" class="primary" type="button">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+            Send record
+          </button>
+        </div>
+        <p id="send-err" class="err"></p>
+        <div class="divider"></div>
+        <label for="many-records">Many records <span class="opt">· CSV or JSON list</span></label>
+        <textarea id="many-records" spellcheck="false" placeholder="Paste CSV or a JSON list, or choose a file"></textarea>
+        <div class="row split">
+          <div class="row" style="margin-top:0">
+            <input id="batch-file" class="visually-hidden" type="file" accept=".csv,.json">
+            <label for="batch-file" class="btn" style="margin:0">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"></path><path d="m7 8 5-5 5 5"></path><path d="M20 15v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4"></path></svg>
+              Choose file
+            </label>
+            <span id="batch-file-name" class="file-name"></span>
+          </div>
+          <button id="send-batch" class="primary" type="button">Send batch</button>
+        </div>
+        <p id="batch-note" class="note-ok"></p>
+        <p id="batch-err" class="err"></p>
+      </div>
+    </section>
   </div>
-  <p id="clear-err" class="err"></p>
-  <div id="table-wrap"></div>
-</section>
-<aside id="detail">
-  <div class="row">
-    <h2>Record</h2>
-    <button id="detail-close" type="button">Close</button>
+
+  <section id="records" class="card">
+    <div class="card-head">
+      <div class="grow">
+        <h2>Records</h2>
+        <p id="records-sub" class="sub">Everything sent, newest first</p>
+      </div>
+      <button id="clear-list" class="ghost danger" type="button">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg>
+        Clear list
+      </button>
+    </div>
+    <div class="card-body">
+      <div class="records-bar">
+        <div id="chips" class="chips"></div>
+      </div>
+      <p id="clear-err" class="err"></p>
+      <div id="table-wrap"></div>
+    </div>
+  </section>
+</main>
+
+<div id="scrim" class="scrim"></div>
+<aside id="detail" aria-label="Record">
+  <div class="drawer-head">
+    <div class="grow">
+      <h2>Record</h2>
+      <div id="detail-id"></div>
+    </div>
+    <button id="detail-close" class="ghost icon" type="button" aria-label="Close">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+    </button>
   </div>
-  <p id="follow-note" class="banner" hidden>Sent again: queued</p>
-  <div id="detail-body"></div>
+  <div class="drawer-scroll">
+    <p id="follow-note" class="banner" hidden>Sent again: queued</p>
+    <div id="detail-body"></div>
+  </div>
 </aside>
 <script>
 (function () {
@@ -276,6 +607,7 @@
     ["queued", "queued", "st-queued"],
     ["dismissed", "dismissed", "st-dismissed"]
   ];
+  var STOP_TEXT = "Stop — I am done";
   var NAME = /^[a-z][a-z0-9_]{1,40}$/;
   var workerPill = document.getElementById("worker-pill");
   var modelPill = document.getElementById("model-pill");
@@ -293,9 +625,12 @@
   var manyRecords = document.getElementById("many-records");
   var detail = document.getElementById("detail");
   var detailBody = document.getElementById("detail-body");
+  var detailIdText = document.getElementById("detail-id");
+  var scrim = document.getElementById("scrim");
   var followNote = document.getElementById("follow-note");
   var chips = document.getElementById("chips");
   var tableWrap = document.getElementById("table-wrap");
+  var recordsSub = document.getElementById("records-sub");
 
   var lastState = "";
   var lastJobs = "";
@@ -312,9 +647,40 @@
   var detailJson = "";
   var followUntilQueued = false;
   var researchWasRunning = false;
+  var learnedTab = "fields";
 
   function clear(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function icon(paths) {
+    var ns = "ht" + "tp://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "i");
+    paths.forEach(function (d) {
+      var path = document.createElementNS(ns, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+    });
+    return svg;
+  }
+
+  function emptyState(title, text, paths) {
+    var box = el("div", "empty");
+    var ring = el("div", "ring");
+    ring.appendChild(icon(paths));
+    box.appendChild(ring);
+    box.appendChild(el("b", "", title));
+    if (text) box.appendChild(el("div", "", text));
+    return box;
   }
 
   function flash(node, sentence) {
@@ -342,6 +708,11 @@
       if (STATUSES[i][0] === status) return STATUSES[i];
     }
     return [status || "", status || "", "st-queued"];
+  }
+
+  function statusMark(status, large) {
+    var meta = statusMeta(status);
+    return el("span", "status " + meta[2] + (large ? " lg" : ""), meta[1]);
   }
 
   function nameOk() {
@@ -372,21 +743,31 @@
     });
   }
 
+  var teachApp = document.getElementById("teach-app");
+  var sampleText = "";
+
+  // The bundled sample record is an invoice for FIBU-EINGANG: show it only for that app.
+  teachApp.addEventListener("change", function () {
+    if (teachApp.value === "fibu" && !teachExample.value.trim()) teachExample.value = sampleText;
+    else if (teachApp.value !== "fibu" && teachExample.value === sampleText) teachExample.value = "";
+  });
+
   document.getElementById("open-app").addEventListener("click", function () {
-    postJson("/api/app/launch", { reset: false }).then(function (res) {
+    postJson("/api/app/launch", { reset: false, app: teachApp.value }).then(function (res) {
       if (!res.ok) showError(document.getElementById("launch-err"), res);
     });
   });
 
   document.getElementById("reset-app").addEventListener("click", function () {
-    if (!window.confirm("Empty the demo application's data?")) return;
-    postJson("/api/app/launch", { reset: true }).then(function (res) {
+    var label = teachApp.options[teachApp.selectedIndex].text;
+    if (!window.confirm("Empty the data of " + label + "?")) return;
+    postJson("/api/app/launch", { reset: true, app: teachApp.value }).then(function (res) {
       if (!res.ok) showError(document.getElementById("launch-err"), res);
     });
   });
 
   document.getElementById("start-watch").addEventListener("click", function () {
-    var payload = { name: skillName.value };
+    var payload = { name: skillName.value, app: teachApp.value };
     var exampleText = teachExample.value.trim();
     if (exampleText) {
       try {
@@ -403,7 +784,7 @@
 
   stopButton.addEventListener("click", function () {
     learning = true;
-    stopButton.textContent = "Learning...";
+    stopButton.textContent = "Learning…";
     stopButton.disabled = true;
     fetch("/api/teach/stop", { method: "POST" }).then(function (res) {
       if (!res.ok) {
@@ -419,7 +800,7 @@
     }).finally(function () {
       learning = false;
       stopButton.disabled = false;
-      stopButton.textContent = "Stop - I am done";
+      stopButton.textContent = STOP_TEXT;
     });
   });
 
@@ -477,6 +858,7 @@
   document.getElementById("batch-file").addEventListener("change", function (event) {
     var file = event.target.files && event.target.files[0];
     if (!file) return;
+    document.getElementById("batch-file-name").textContent = file.name;
     var reader = new FileReader();
     reader.onload = function () { manyRecords.value = String(reader.result || ""); };
     reader.readAsText(file);
@@ -521,11 +903,29 @@
     loadSkill(skillSelect.value);
   });
 
-  document.getElementById("detail-close").addEventListener("click", function () {
+  function closeDetail() {
     detail.classList.remove("open");
+    scrim.classList.remove("open");
     detailId = "";
     followUntilQueued = false;
     followNote.hidden = true;
+    markSelected();
+  }
+
+  function showDetail(id) {
+    detailIdText.textContent = id ? "#" + id : "";
+    detail.classList.add("open");
+    scrim.classList.add("open");
+    markSelected();
+  }
+
+  document.getElementById("detail-close").addEventListener("click", closeDetail);
+  scrim.addEventListener("click", closeDetail);
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    var big = detailBody.querySelector("figure.large");
+    if (big) big.classList.remove("large");
+    else if (detail.classList.contains("open")) closeDetail();
   });
 
   function loadSamples() {
@@ -535,8 +935,9 @@
       if (!res.ok) return null;
       return res.json();
     }).then(function (body) {
-      if (!body || !body.example || teachExample.value) return;
-      teachExample.value = JSON.stringify(body.example, null, 2);
+      if (!body || !body.example) return;
+      sampleText = JSON.stringify(body.example, null, 2);
+      if (!teachExample.value && teachApp.value === "fibu") teachExample.value = sampleText;
     });
   }
 
@@ -573,6 +974,11 @@
     if (chosen) loadSkill(chosen);
     else {
       clear(learnedBody);
+      learnedBody.appendChild(emptyState(
+        "Nothing learned yet",
+        "Name a skill, press Start watching and do the task once.",
+        ["M12 3v4", "M12 17v4", "M3 12h4", "M17 12h4", "M12 12h.01"]
+      ));
       loadedName = "";
     }
   }
@@ -603,13 +1009,13 @@
       var op = step.op;
       var part = null;
       if (op === "text") part = null;
-      else if (op === "date") part = "date " + (step.in || "?") + " -> " + (step.out || "?");
-      else if (op === "bool") part = "yes/no -> check box";
+      else if (op === "date") part = "date " + (step.in || "?") + " → " + (step.out || "?");
+      else if (op === "bool") part = "yes/no → check box";
       else if (op === "map") {
         var count = step.map && typeof step.map === "object" ? Object.keys(step.map).length : 0;
         part = count === 1 ? "lookup (1 value)" : "lookup (" + count + " values)";
       } else if (op === "group") part = "groups of " + (step.size || 4);
-      else if (op === "decimal") part = "number -> " + decimalSample(step) + " style";
+      else if (op === "decimal") part = "number → " + decimalSample(step) + " style";
       else if (typeof op === "string") part = op.replace(/_/g, " ");
       if (part) parts.push(part);
     });
@@ -620,7 +1026,7 @@
     var places = typeof step.places === "number" ? step.places : 2;
     var dec = typeof step.decimal_sep === "string" ? step.decimal_sep : ",";
     var thou = typeof step.thousands_sep === "string" ? step.thousands_sep : "";
-    var whole = places === 0 ? "1234" : "1234";
+    var whole = "1234";
     var frac = places === 0 ? "" : "50";
     if (places > 2) frac = frac + "0".repeat(places - 2);
     if (places === 1) frac = "5";
@@ -651,10 +1057,34 @@
     if (!step || typeof step !== "object") return "";
     if (step.input) return step.input;
     if (step.do === "dialog") return (step.press && step.press.name) || "dialog";
-    if (step.do === "key") return step.key || "key";
+    if (step.do === "key") {
+      var mods = Array.isArray(step.mods) ? step.mods.filter(Boolean) : [];
+      return step.key ? mods.concat([step.key]).join("+") : (step.label || "key");
+    }
     if (step.do === "menu") return Array.isArray(step.path) ? step.path.join(" / ") : (step.label || "menu");
     var label = String(step.label || step.do || "");
     return label.replace(/\s+F\d+$/, "").trim() || step.do || "";
+  }
+
+  function stepKind(step) {
+    if (!step || typeof step !== "object") return "";
+    if (step.input) return "input";
+    if (step.do === "key") return "key";
+    return "";
+  }
+
+  function headRow(labels) {
+    var thead = document.createElement("thead");
+    var head = document.createElement("tr");
+    labels.forEach(function (label) { head.appendChild(el("th", "", label)); });
+    thead.appendChild(head);
+    return thead;
+  }
+
+  function wrapTable(table) {
+    var box = el("div", "table-scroll");
+    box.appendChild(table);
+    return box;
   }
 
   function renderSkill(detailSpec) {
@@ -666,135 +1096,124 @@
     } else if (name !== loadedName) {
       loadedName = name;
     }
+    var keepScroll = learnedBody.scrollTop;
     clear(learnedBody);
-    var title = document.createElement("h3");
-    title.textContent = spec.title || name || "";
-    learnedBody.appendChild(title);
-    if (spec.description) {
-      var description = document.createElement("p");
-      description.textContent = spec.description;
-      learnedBody.appendChild(description);
-    }
-    var meta = document.createElement("p");
-    meta.className = "quiet";
-    var understanding = spec.understanding || {};
-    meta.textContent = "Window: " + ((spec.app && spec.app.process) || "") + "   Engine: " + (understanding.engine || detailSpec.engine || "");
-    learnedBody.appendChild(meta);
-    if (Array.isArray(understanding.summary) && understanding.summary.length) {
-      var summary = document.createElement("p");
-      summary.textContent = understanding.summary.filter(function (line) { return typeof line === "string"; }).join(" ");
-      learnedBody.appendChild(summary);
-    }
 
-    var table = document.createElement("table");
-    var head = document.createElement("tr");
-    ["Incoming field", "Screen field", "Conversion", "Meaning"].forEach(function (label) {
-      var cell = document.createElement("th");
-      cell.textContent = label;
-      head.appendChild(cell);
+    var hero = el("div", "skill-hero");
+    hero.appendChild(el("h3", "", spec.title || name || ""));
+    if (spec.description) hero.appendChild(el("p", "desc", spec.description));
+    var understanding = spec.understanding || {};
+    var tags = el("div", "tags");
+    [
+      ["Skill", name],
+      ["Window", (spec.app && spec.app.process) || ""],
+      ["Engine", understanding.engine || detailSpec.engine || ""],
+      ["Fields", String((spec.inputs || []).length)],
+      ["Steps", String((spec.steps || []).length)]
+    ].forEach(function (pair) {
+      if (!pair[1]) return;
+      var tag = el("span", "tag", pair[0]);
+      tag.appendChild(el("b", "", pair[1]));
+      tags.appendChild(tag);
     });
-    var thead = document.createElement("thead");
-    thead.appendChild(head);
-    table.appendChild(thead);
+    hero.appendChild(tags);
+    if (Array.isArray(understanding.summary) && understanding.summary.length) {
+      hero.appendChild(el("p", "summary", understanding.summary.filter(function (line) { return typeof line === "string"; }).join(" ")));
+    }
+    learnedBody.appendChild(hero);
+
+    // Fields pane
+    var fieldsPane = el("div", "pane");
+    var table = document.createElement("table");
+    table.appendChild(headRow(["Incoming field", "Screen field", "Conversion", "Meaning"]));
     var tbody = document.createElement("tbody");
     (spec.inputs || []).forEach(function (field) {
       if (!field || typeof field !== "object") return;
       var row = document.createElement("tr");
-      var incoming = document.createElement("td");
-      incoming.textContent = field.name || "";
-      row.appendChild(incoming);
+      row.appendChild(el("td", "mono strong", field.name || ""));
       var screen = document.createElement("td");
-      var label = document.createElement("div");
-      label.textContent = field.label || "";
-      screen.appendChild(label);
-      var aid = document.createElement("div");
-      aid.className = "aid";
-      aid.textContent = (field.control && field.control.automation_id) || "";
-      screen.appendChild(aid);
+      screen.appendChild(el("div", "", field.label || ""));
+      var aidText = (field.control && field.control.automation_id) || "";
+      if (aidText) screen.appendChild(el("div", "aid", aidText));
       row.appendChild(screen);
-      var conversion = document.createElement("td");
+      var conversion = el("td", "dim");
       conversion.appendChild(document.createTextNode(describeChain(field.transform)));
       if (field.required === false) conversion.appendChild(badge("optional"));
       if (field.role === "check") conversion.appendChild(badge("cross-check"));
       if (field.source && field.source !== "demonstrated") conversion.appendChild(badge("not demonstrated"));
       row.appendChild(conversion);
-      var meaning = document.createElement("td");
-      meaning.textContent = fieldMeaning(field, spec);
-      row.appendChild(meaning);
+      row.appendChild(el("td", "dim", fieldMeaning(field, spec)));
       tbody.appendChild(row);
     });
     table.appendChild(tbody);
-    learnedBody.appendChild(table);
+    fieldsPane.appendChild(wrapTable(table));
 
-    var steps = document.createElement("p");
-    steps.textContent = (spec.steps || []).map(stepBit).filter(Boolean).join(" > ");
-    learnedBody.appendChild(steps);
+    var bits = (spec.steps || []).filter(function (step) { return stepBit(step); });
+    if (bits.length) {
+      fieldsPane.appendChild(el("h4", "", "Steps it replays"));
+      var flow = el("div", "flow");
+      bits.forEach(function (step, index) {
+        if (index) flow.appendChild(el("span", "sep", "›"));
+        var kind = stepKind(step);
+        flow.appendChild(el("span", "stepchip" + (kind ? " " + kind : ""), stepBit(step)));
+      });
+      fieldsPane.appendChild(flow);
+    }
     var success = spec.success;
     var successValue = "";
     if (typeof success === "string") successValue = success;
     else if (success && typeof success === "object") successValue = success.text || success.phrase || success.regex || "";
     if (successValue) {
-      var done = document.createElement("p");
-      done.textContent = "Done when the application says: " + successValue;
-      learnedBody.appendChild(done);
+      var done = el("div", "callout ok", "Done when the application says: ");
+      done.appendChild(el("b", "", successValue));
+      fieldsPane.appendChild(done);
     }
-    var answers = document.createElement("div");
-    (spec.answers || []).forEach(function (answer) {
-      if (!answer || typeof answer !== "object") return;
-      var line = document.createElement("p");
-      var when = answer.taught ? " (" + answer.taught + ")" : "";
-      line.textContent = (answer.press || "") + when + (answer.question ? " — " + answer.question : "");
-      answers.appendChild(line);
-    });
-    learnedBody.appendChild(answers);
-    (spec.notes || []).forEach(function (note) {
-      if (typeof note !== "string") return;
-      var line = document.createElement("p");
-      line.className = "quiet";
-      line.textContent = note;
-      learnedBody.appendChild(line);
-    });
+    var answers = (spec.answers || []).filter(function (answer) { return answer && typeof answer === "object"; });
+    if (answers.length) {
+      fieldsPane.appendChild(el("h4", "", "Taught answers"));
+      var answerBox = el("div", "notes");
+      answers.forEach(function (answer) {
+        var line = el("p", "");
+        line.appendChild(el("span", "stepchip key", answer.press || ""));
+        var when = answer.taught ? " (" + answer.taught + ")" : "";
+        line.appendChild(document.createTextNode(" " + when + (answer.question ? " — " + answer.question : "")));
+        answerBox.appendChild(line);
+      });
+      fieldsPane.appendChild(answerBox);
+    }
+    var notes = (spec.notes || []).filter(function (note) { return typeof note === "string"; });
+    if (notes.length) {
+      fieldsPane.appendChild(el("h4", "", "Notes"));
+      var noteBox = el("div", "notes");
+      notes.forEach(function (note) { noteBox.appendChild(el("p", "quiet", note)); });
+      fieldsPane.appendChild(noteBox);
+    }
 
-    var rulesTitle = document.createElement("h3");
-    rulesTitle.textContent = "What the application was seen to do";
-    learnedBody.appendChild(rulesTitle);
+    // Rules pane
+    var rulesPane = el("div", "pane");
     var rules = Array.isArray(spec.rules) ? spec.rules : [];
     if (!rules.length) {
-      var empty = document.createElement("p");
-      empty.textContent = "No rules yet: Research the app finds them.";
-      learnedBody.appendChild(empty);
+      rulesPane.appendChild(emptyState(
+        "No rules yet",
+        "Research the app tries values and keeps what the application answers.",
+        ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "m20 20-3.5-3.5"]
+      ));
     } else {
       var rulesTable = document.createElement("table");
-      var rulesHead = document.createElement("tr");
-      ["Outcome", "The application's words", "What was tried"].forEach(function (label) {
-        var cell = document.createElement("th");
-        cell.textContent = label;
-        rulesHead.appendChild(cell);
-      });
-      var rulesThead = document.createElement("thead");
-      rulesThead.appendChild(rulesHead);
-      rulesTable.appendChild(rulesThead);
+      rulesTable.appendChild(headRow(["Outcome", "The application's words", "What was tried"]));
       var rulesBody = document.createElement("tbody");
       rules.forEach(function (rule) {
         var row = document.createElement("tr");
         row.className = "record";
         var outcome = document.createElement("td");
-        outcome.textContent = rule.outcome || "";
+        var outcomeTone = { rejected: "st-rejected", asks: "st-review", ok: "st-ok", accepted: "st-ok", error: "st-error" }[rule.outcome] || "st-queued";
+        outcome.appendChild(el("span", "status " + outcomeTone, rule.outcome || ""));
         row.appendChild(outcome);
         var words = document.createElement("td");
-        var said = document.createElement("div");
-        said.textContent = rule.app_says || "";
-        words.appendChild(said);
-        if (rule.meaning) {
-          var under = document.createElement("div");
-          under.className = "quiet";
-          under.textContent = rule.meaning;
-          words.appendChild(under);
-        }
+        words.appendChild(el("div", "", rule.app_says || ""));
+        if (rule.meaning) words.appendChild(el("div", "quiet", rule.meaning));
         row.appendChild(words);
-        var tried = document.createElement("td");
-        tried.textContent = triedText(rule);
-        row.appendChild(tried);
+        row.appendChild(el("td", "dim", triedText(rule)));
         row.addEventListener("click", function () {
           var evidence = rule.evidence || {};
           openRecord(evidence.record || "");
@@ -802,70 +1221,83 @@
         rulesBody.appendChild(row);
       });
       rulesTable.appendChild(rulesBody);
-      learnedBody.appendChild(rulesTable);
+      rulesPane.appendChild(wrapTable(rulesTable));
     }
 
-    var tabs = document.createElement("div");
-    tabs.className = "tabs";
-    var panes = document.createElement("div");
+    // Script, contract and API panes
     var scriptPane = monoPane(detailSpec.script || "");
     var contractPane = monoPane(JSON.stringify(spec, null, 2));
-    var apiPane = document.createElement("div");
+    var apiPane = el("div", "pane api-pane");
     var curl = document.createElement("pre");
     var example = detailSpec.example || {};
     curl.textContent = "curl -s -X POST /api/skills/" + name + "/run -H \"Content-Type: application/json\" --data " + JSON.stringify(example);
     apiPane.appendChild(curl);
     var docs = document.createElement("a");
     docs.href = "/docs";
-    docs.textContent = "API docs";
+    docs.textContent = "API docs →";
     apiPane.appendChild(docs);
     var schema = document.createElement("pre");
     schema.textContent = JSON.stringify(detailSpec.schema || {}, null, 2);
     apiPane.appendChild(schema);
-    [["Script", scriptPane], ["Contract", contractPane], ["API", apiPane]].forEach(function (pair, index) {
-      var button = document.createElement("button");
+
+    var tabs = el("div", "tabs");
+    var panes = el("div", "");
+    var list = [
+      ["fields", "Fields", fieldsPane, null],
+      ["rules", "Rules", rulesPane, null, rules.length],
+      ["script", "Script", scriptPane, function () { return scriptPane.querySelector("textarea").value; }],
+      ["contract", "Contract", contractPane, function () { return contractPane.querySelector("textarea").value; }],
+      ["api", "API", apiPane, function () { return curl.textContent; }]
+    ];
+    if (!list.some(function (item) { return item[0] === learnedTab; })) learnedTab = "fields";
+    var copy = el("button", "copy", "Copy");
+    copy.type = "button";
+    var buttons = [];
+    function choose(key) {
+      learnedTab = key;
+      list.forEach(function (item, index) {
+        buttons[index].className = item[0] === key ? "on" : "";
+        item[2].hidden = item[0] !== key;
+        if (item[0] === key) copy.hidden = !item[3];
+      });
+    }
+    list.forEach(function (item) {
+      var button = el("button", "", item[1]);
       button.type = "button";
-      button.textContent = pair[0];
-      if (index === 0) button.className = "on";
-      pair[1].hidden = index !== 0;
-      button.addEventListener("click", function () {
-        tabs.querySelectorAll("button").forEach(function (item) { item.className = ""; });
-        button.className = "on";
-        [scriptPane, contractPane, apiPane].forEach(function (pane) { pane.hidden = true; });
-        pair[1].hidden = false;
-      });
-      var copy = document.createElement("button");
-      copy.type = "button";
-      copy.textContent = "Copy";
-      copy.addEventListener("click", function () {
-        var value = index === 2 ? curl.textContent : pair[1].querySelector("textarea").value;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(value).then(function () {
-            copy.textContent = "Copied";
-            window.setTimeout(function () { copy.textContent = "Copy"; }, 2000);
-          });
-        }
-      });
+      if (typeof item[4] === "number") button.appendChild(el("span", "count", String(item[4])));
+      button.addEventListener("click", function () { choose(item[0]); });
+      buttons.push(button);
       tabs.appendChild(button);
-      if (index !== 2) tabs.appendChild(copy);
-      panes.appendChild(pair[1]);
+      panes.appendChild(item[2]);
     });
+    tabs.appendChild(el("span", "spacer"));
+    copy.addEventListener("click", function () {
+      var item = list.filter(function (entry) { return entry[0] === learnedTab; })[0];
+      if (!item || !item[3]) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(item[3]()).then(function () {
+          copy.textContent = "Copied";
+          window.setTimeout(function () { copy.textContent = "Copy"; }, 2000);
+        });
+      }
+    });
+    tabs.appendChild(copy);
+    choose(learnedTab);
     learnedBody.appendChild(tabs);
     learnedBody.appendChild(panes);
+    learnedBody.scrollTop = keepScroll;
   }
 
   function badge(text) {
-    var span = document.createElement("span");
-    span.className = "badge";
-    span.textContent = text;
-    return span;
+    return el("span", "badge", text);
   }
 
   function monoPane(text) {
-    var box = document.createElement("div");
+    var box = el("div", "pane");
     var area = document.createElement("textarea");
     area.className = "mono";
     area.readOnly = true;
+    area.spellcheck = false;
     area.value = text;
     box.appendChild(area);
     return box;
@@ -886,7 +1318,7 @@
     var running = !!(research && typeof research === "object" && research.running);
     if (!running) {
       researchBanner.hidden = true;
-      researchBanner.textContent = "";
+      clear(researchBanner);
       if (researchWasRunning && skillSelect.value) {
         skillText = "";
         loadSkill(skillSelect.value);
@@ -898,10 +1330,17 @@
     var total = research.total || "?";
     var done = Number(research.done || 0);
     var n = research.total && done >= research.total ? research.total : done + 1;
-    var now = research.now ? " " + research.now : "";
-    var kept = typeof research.found === "number" ? " " + research.found + " answers kept" : "";
+    var now = research.now ? " · " + research.now : "";
+    var kept = typeof research.found === "number" ? " · " + research.found + " answers kept" : "";
     researchBanner.hidden = false;
-    researchBanner.textContent = "experiment " + n + " of " + total + now + kept;
+    clear(researchBanner);
+    researchBanner.appendChild(el("div", "", "Researching: experiment " + n + " of " + total + now + kept));
+    var bar = el("div", "bar");
+    var fill = el("span", "");
+    var share = research.total ? Math.min(100, Math.round(done / research.total * 100)) : 8;
+    fill.style.width = Math.max(4, share) + "%";
+    bar.appendChild(fill);
+    researchBanner.appendChild(bar);
   }
 
   function renderState(state) {
@@ -913,34 +1352,58 @@
     pausedText.textContent = state.paused || "";
     var teaching = !!(state.teach && state.teach.name);
     watchBox.hidden = !teaching;
-    if (!learning) stopButton.textContent = "Stop - I am done";
+    if (!learning) stopButton.textContent = STOP_TEXT;
     startButton.disabled = !workerUp || !nameOk() || teaching;
     renderResearch(state.research);
     renderSkills(Array.isArray(state.skills) ? state.skills : []);
   }
 
+  function timeText(job) {
+    var raw = String(job.finished || job.started || job.created || "");
+    var when = new Date(raw);
+    if (!raw || isNaN(when.getTime())) return raw.replace("T", " ").slice(0, 16);
+    var today = new Date();
+    var sameDay = when.toDateString() === today.toDateString();
+    var clock = when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return sameDay ? clock : when.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + ", " + clock;
+  }
+
+  function chip(key, label, count, cls) {
+    var button = el("button", "chip " + cls + (statusFilter === key ? " on" : "") + (count ? "" : " zero"), label);
+    button.type = "button";
+    button.appendChild(el("span", "count", String(count)));
+    button.addEventListener("click", function () {
+      statusFilter = key && statusFilter !== key ? key : "";
+      renderJobs(currentJobs);
+    });
+    return button;
+  }
+
+  function markSelected() {
+    tableWrap.querySelectorAll("tr.record").forEach(function (row) {
+      row.classList.toggle("sel", !!detailId && row.dataset.id === detailId);
+    });
+  }
+
   function renderJobs(jobs) {
     currentJobs = jobs;
     clear(chips);
+    chips.appendChild(chip("", "All", jobs.length, "st-all"));
     STATUSES.forEach(function (meta) {
       var count = jobs.filter(function (job) { return job.status === meta[0]; }).length;
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = "chip " + meta[2] + (statusFilter === meta[0] ? " on" : "");
-      button.textContent = meta[1] + " " + count;
-      button.addEventListener("click", function () {
-        statusFilter = statusFilter === meta[0] ? "" : meta[0];
-        renderJobs(currentJobs);
-      });
-      chips.appendChild(button);
+      if (!count && meta[0] === "dismissed" && statusFilter !== "dismissed") return;
+      chips.appendChild(chip(meta[0], meta[1], count, meta[2]));
     });
+    var waiting = jobs.filter(function (job) { return job.status === "needs_review"; }).length;
+    recordsSub.textContent = jobs.length
+      ? jobs.length + (jobs.length === 1 ? " record" : " records") + (waiting ? " · " + waiting + " waiting for a person" : "") + " · newest first"
+      : "Everything sent, newest first";
     var shown = statusFilter ? jobs.filter(function (job) { return job.status === statusFilter; }) : jobs;
     clear(tableWrap);
     if (!shown.length) {
-      var empty = document.createElement("p");
-      empty.className = "quiet";
-      empty.textContent = "No records yet.";
-      tableWrap.appendChild(empty);
+      tableWrap.appendChild(statusFilter
+        ? emptyState("Nothing here", "No records with this status.", ["M4 6h16", "M7 12h10", "M10 18h4"])
+        : emptyState("No records yet", "Records you send appear here as they are entered.", ["M4 4h16v16H4z", "M4 9h16", "M9 9v11"]));
     } else {
       var names = [];
       shown.forEach(function (job) {
@@ -948,46 +1411,37 @@
           if (names.indexOf(key) === -1 && names.length < 5) names.push(key);
         });
       });
-      var table = document.createElement("table");
-      var head = document.createElement("tr");
-      ["status"].concat(names).concat(["message", "reference", "time"]).forEach(function (label) {
-        var cell = document.createElement("th");
-        cell.textContent = label;
-        head.appendChild(cell);
-      });
-      var thead = document.createElement("thead");
-      thead.appendChild(head);
-      table.appendChild(thead);
+      var table = el("table", "records-table");
+      table.appendChild(headRow(["status", "skill"].concat(names.map(function (key) { return key.replace(/_/g, " "); })).concat(["message", "reference", "time"])));
       var body = document.createElement("tbody");
       shown.forEach(function (job) {
         var row = document.createElement("tr");
-        row.className = "record";
+        row.className = "record" + (job.id === detailId ? " sel" : "");
+        row.dataset.id = job.id;
         var statusCell = document.createElement("td");
-        var meta = statusMeta(job.status);
-        var mark = document.createElement("span");
-        mark.className = "status " + meta[2];
-        mark.textContent = meta[1];
-        statusCell.appendChild(mark);
+        statusCell.appendChild(statusMark(job.status));
         row.appendChild(statusCell);
-        names.forEach(function (key) {
-          var cell = document.createElement("td");
+        var skillCell = document.createElement("td");
+        if (job.skill) skillCell.appendChild(el("span", "skilltag", job.skill));
+        row.appendChild(skillCell);
+        names.forEach(function (key, index) {
           var value = (job.record || {})[key];
-          cell.textContent = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+          var text = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+          var cell = el("td", index === 0 ? "strong" : "", text);
+          cell.title = text;
           row.appendChild(cell);
         });
-        ["message", "reference"].forEach(function (key) {
-          var cell = document.createElement("td");
-          cell.textContent = job[key] || "";
-          row.appendChild(cell);
-        });
-        var timeCell = document.createElement("td");
-        timeCell.textContent = String(job.finished || job.started || job.created || "").replace("T", " ").slice(0, 16);
-        row.appendChild(timeCell);
+        var messageCell = el("td", "msg");
+        messageCell.appendChild(el("div", "", job.message || ""));
+        messageCell.title = job.message || "";
+        row.appendChild(messageCell);
+        row.appendChild(el("td", "mono", job.reference || ""));
+        row.appendChild(el("td", "time", timeText(job)));
         row.addEventListener("click", function () { openJob(job); });
         body.appendChild(row);
       });
       table.appendChild(body);
-      tableWrap.appendChild(table);
+      tableWrap.appendChild(wrapTable(table));
     }
     if (detailId) {
       var fresh = jobs.find(function (job) { return job.id === detailId; });
@@ -1000,17 +1454,19 @@
     if (job) openJob(job);
     else {
       detailId = id || "";
-      detail.classList.add("open");
+      showDetail(id);
       clear(detailBody);
-      var missing = document.createElement("p");
-      missing.textContent = id ? "That record is not in the list." : "This rule has no evidence record.";
-      detailBody.appendChild(missing);
+      detailBody.appendChild(emptyState(
+        id ? "Record not in the list" : "No evidence record",
+        id ? "It may have been cleared from the list." : "This rule was kept without a record to show.",
+        ["M12 8v4", "M12 16h.01", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"]
+      ));
     }
   }
 
   function openJob(job) {
     detailId = job.id;
-    detail.classList.add("open");
+    showDetail(job.id);
     detailJson = JSON.stringify(job);
     renderDetail(job);
   }
@@ -1028,70 +1484,80 @@
     renderDetail(job);
   }
 
+  function section(title) {
+    var box = el("div", "d-section");
+    box.appendChild(el("h3", "", title));
+    detailBody.appendChild(box);
+    return box;
+  }
+
   function renderDetail(job) {
     followNote.hidden = !(followUntilQueued && job.status === "queued");
     if (job.status !== "queued") followUntilQueued = false;
     clear(detailBody);
-    var meta = statusMeta(job.status);
-    var outcome = document.createElement("p");
-    var mark = document.createElement("span");
-    mark.className = "status " + meta[2];
-    mark.textContent = meta[1];
-    outcome.appendChild(mark);
-    detailBody.appendChild(outcome);
+
+    var hero = el("div", "d-hero");
+    hero.appendChild(statusMark(job.status, true));
+    var bits = [];
+    if (job.skill) bits.push(job.skill);
+    bits.push("attempt " + (job.attempts || 0));
+    if (job.finished || job.started || job.created) bits.push(timeText(job));
+    hero.appendChild(el("span", "meta", bits.join(" · ")));
+    detailBody.appendChild(hero);
     var stageText = job.stage === "intake"
       ? "Stopped before the application: nothing was typed."
       : job.stage === "app"
         ? "Entered through the application's screen."
         : "";
-    if (stageText) {
-      var stage = document.createElement("p");
-      stage.textContent = stageText;
-      detailBody.appendChild(stage);
+    if (stageText) detailBody.appendChild(el("p", "d-stage", stageText));
+    if (job.reference) {
+      var ref = el("p", "d-stage", "Reference ");
+      ref.appendChild(el("b", "mono-text", job.reference));
+      detailBody.appendChild(ref);
     }
-    var attempt = document.createElement("p");
-    attempt.textContent = "Attempt " + (job.attempts || 0);
-    detailBody.appendChild(attempt);
-    if (job.message) {
-      var message = document.createElement("p");
-      message.textContent = job.message;
-      detailBody.appendChild(message);
-    }
+
+    var tone = { ok: "ok", rejected: "bad", needs_review: "warn", error: "err" }[job.status] || "";
+    if (job.message) detailBody.appendChild(el("div", "callout " + tone, job.message));
     (job.problems || []).forEach(function (problem) {
       if (!problem || typeof problem !== "object") return;
-      var line = document.createElement("p");
-      line.textContent = (problem.field ? problem.field + ": " : "") + (problem.message || "");
+      if (problem.message && problem.message === job.message) return;
+      var line = el("div", "problem");
+      if (problem.field) line.appendChild(el("code", "", problem.field));
+      line.appendChild(el("span", "", problem.message || ""));
       detailBody.appendChild(line);
     });
+
     var review = job.status === "needs_review" || job.status === "rejected" || job.status === "error";
     if (review) {
+      var box = el("div", "resolve");
+      box.appendChild(el("h3", "", job.status === "needs_review" ? "Needs your decision" : "Fix and enter again"));
       var data = job.data || {};
       if (data.question) {
-        var question = document.createElement("p");
-        question.textContent = data.question;
-        detailBody.appendChild(question);
-        var always = document.createElement("label");
-        var box = document.createElement("input");
-        box.type = "checkbox";
-        always.appendChild(box);
-        always.appendChild(document.createTextNode(" Always answer this way"));
-        detailBody.appendChild(always);
-        var buttons = document.createElement("div");
-        buttons.className = "row";
-        (data.buttons || []).forEach(function (label) {
-          var button = document.createElement("button");
+        box.appendChild(el("p", "question", data.question));
+        var always = el("label", "check");
+        var check = document.createElement("input");
+        check.type = "checkbox";
+        always.appendChild(check);
+        always.appendChild(document.createTextNode("Always answer this way"));
+        box.appendChild(always);
+        var buttons = el("div", "row");
+        (data.buttons || []).forEach(function (label, index) {
+          var button = el("button", index === 0 ? "primary" : "", label);
           button.type = "button";
-          button.textContent = label;
           button.addEventListener("click", function () {
-            retry(job.id, { answer: { question: data.question, press: label, always: box.checked } });
+            retry(job.id, { answer: { question: data.question, press: label, always: check.checked } });
           });
           buttons.appendChild(button);
         });
-        detailBody.appendChild(buttons);
+        box.appendChild(buttons);
       }
       (job.problems || []).forEach(function (problem) {
         if (!problem || (problem.kind !== "unmapped" && problem.kind !== "option")) return;
-        var block = document.createElement("div");
+        var what = el("p", "mapping-label", "Enter ");
+        what.appendChild(el("code", "", String(problem.value == null ? "" : problem.value)));
+        what.appendChild(document.createTextNode(" for " + (problem.field || "this field") + " as:"));
+        box.appendChild(what);
+        var block = el("div", "mapping");
         var select = document.createElement("select");
         (problem.options || []).forEach(function (option) {
           var item = document.createElement("option");
@@ -1099,32 +1565,25 @@
           item.textContent = String(option);
           select.appendChild(item);
         });
-        var remember = document.createElement("button");
+        var remember = el("button", "primary", "Remember and enter");
         remember.type = "button";
-        remember.textContent = "Remember and enter";
         remember.addEventListener("click", function () {
           retry(job.id, { mapping: { field: problem.field, code: problem.value, option: select.value } });
         });
         block.appendChild(select);
         block.appendChild(remember);
-        detailBody.appendChild(block);
+        box.appendChild(block);
       });
       var mismatch = mismatchLine(job);
-      if (mismatch) {
-        var line = document.createElement("p");
-        line.textContent = mismatch;
-        detailBody.appendChild(line);
-      }
+      if (mismatch) box.appendChild(el("div", "callout warn", mismatch));
       var editor = document.createElement("textarea");
+      editor.spellcheck = false;
       editor.value = JSON.stringify(job.record || {}, null, 2);
-      detailBody.appendChild(editor);
-      var actions = document.createElement("div");
-      actions.className = "row";
-      var again = document.createElement("button");
+      box.appendChild(editor);
+      var actions = el("div", "row");
+      var again = el("button", "primary", "Enter again");
       again.type = "button";
-      again.textContent = "Enter again";
-      var againErr = document.createElement("p");
-      againErr.className = "err";
+      var againErr = el("p", "err");
       again.addEventListener("click", function () {
         var record;
         try {
@@ -1135,9 +1594,8 @@
         }
         retry(job.id, { record: record });
       });
-      var dismiss = document.createElement("button");
+      var dismiss = el("button", "ghost", "Dismiss");
       dismiss.type = "button";
-      dismiss.textContent = "Dismiss";
       dismiss.addEventListener("click", function () {
         fetch(`/api/jobs/${encodeURIComponent(job.id)}/dismiss`, { method: "POST" }).then(function (res) {
           if (!res.ok) showError(againErr, res);
@@ -1145,47 +1603,53 @@
       });
       actions.appendChild(again);
       actions.appendChild(dismiss);
-      detailBody.appendChild(actions);
-      detailBody.appendChild(againErr);
+      box.appendChild(actions);
+      box.appendChild(againErr);
+      detailBody.appendChild(box);
     }
+
     addPairs("Typed values", job.screen_values || {});
     if (job.screenshot) {
+      var shot = section("What the application showed");
       var figure = document.createElement("figure");
       var image = document.createElement("img");
       image.alt = "What the application showed";
       image.src = `/api/blobs/${encodeURIComponent(job.screenshot)}`;
       image.addEventListener("click", function () { figure.classList.toggle("large"); });
+      figure.addEventListener("click", function (event) {
+        if (event.target === figure) figure.classList.remove("large");
+      });
       figure.appendChild(image);
-      detailBody.appendChild(figure);
+      shot.appendChild(figure);
     }
-    var log = document.createElement("details");
-    var summary = document.createElement("summary");
-    summary.textContent = "Script log";
-    log.appendChild(summary);
-    (job.log || []).forEach(function (line) {
-      var item = document.createElement("p");
-      item.textContent = typeof line === "string" ? line : JSON.stringify(line);
-      log.appendChild(item);
+    var lines = job.log || [];
+    var log = el("details", "log");
+    log.appendChild(el("summary", "", "Script log · " + lines.length + (lines.length === 1 ? " line" : " lines")));
+    var logLines = el("div", "lines");
+    lines.forEach(function (line) {
+      logLines.appendChild(el("p", "", typeof line === "string" ? line : JSON.stringify(line)));
     });
+    if (!lines.length) logLines.appendChild(el("p", "", "Nothing was logged."));
+    log.appendChild(logLines);
     detailBody.appendChild(log);
-    var received = document.createElement("h3");
-    received.textContent = "Record as received";
-    detailBody.appendChild(received);
-    var raw = document.createElement("pre");
-    raw.textContent = JSON.stringify(job.record || {}, null, 2);
-    detailBody.appendChild(raw);
+    var received = section("Record as received");
+    received.appendChild(el("pre", "", JSON.stringify(job.record || {}, null, 2)));
   }
 
   function addPairs(title, values) {
-    var heading = document.createElement("h3");
-    heading.textContent = title;
-    detailBody.appendChild(heading);
-    Object.keys(values).forEach(function (key) {
-      var line = document.createElement("p");
+    var keys = Object.keys(values);
+    var box = section(title);
+    if (!keys.length) {
+      box.appendChild(el("p", "quiet", "Nothing was typed."));
+      return;
+    }
+    var list = el("dl", "kv");
+    keys.forEach(function (key) {
       var value = values[key];
-      line.textContent = key + ": " + (value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value));
-      detailBody.appendChild(line);
+      list.appendChild(el("dt", "", key));
+      list.appendChild(el("dd", "", value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value)));
     });
+    box.appendChild(list);
   }
 
   function mismatchLine(job) {
