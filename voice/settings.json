@@ -1,0 +1,7 @@
+{
+  "book_invoice": {
+    "app_language": "de",
+    "summary_fields": ["supplier_name", "invoice_no", "net_amount"],
+    "never_always": ["*Freigabe*"]
+  }
+}
