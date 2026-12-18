@@ -82,7 +82,7 @@ from the host. Only one laptop needs the VM.
 Needs [`uv`](https://docs.astral.sh/uv/) and nothing else.
 
 ```bash
-git clone https://github.com/<owner>/<repo>.git && cd <repo>
+git clone https://github.com/AlphaShk/apprentice-live.git && cd apprentice-live
 make setup                              # uv sync
 make test                               # the whole suite; a simulated worker stands in for Windows
 APPRENTICE_LLM=off uv run apprentice learn book_invoice    # rebuild the skill from its saved demonstration
@@ -304,7 +304,7 @@ only the VM laptop commits `skills/`.
 
 **The board** is this repository's GitHub issues, shown as columns (Todo, In progress,
 Waiting for VM, Done) on the project "Hackathon board"
-(`https://github.com/users/<owner>/projects/<n>`); `scripts/board.sh <n> "<column>"` moves a
+(`https://github.com/users/AlphaShk/projects/3`); `scripts/board.sh <n> "<column>"` moves a
 card. Labels `A`, `B`, `C`, `D` say whose area an
 issue is in (`docs/PLAN.md` point 2), `needs-vm` that it needs the one screen, `blocked` that
 it waits on something. To get your change onto the VM: push, put `needs-vm` on the issue,

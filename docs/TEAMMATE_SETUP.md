@@ -58,7 +58,7 @@ each print a version.
 ## 2. Clone and test (no VM needed)
 
 ```bash
-git clone https://github.com/<owner>/<repo>.git && cd <repo>    # the owner sends the address
+git clone https://github.com/AlphaShk/apprentice-live.git && cd apprentice-live
 make setup            # Windows: uv sync
 make test             # Windows: uv run pytest -q
 ```
@@ -188,7 +188,7 @@ column, ask for it on the board.
 
 ## 9. The board: GitHub issues
 
-The board is the project **Hackathon board**: `https://github.com/users/<owner>/projects/<n>` (the owner sends the address)
+The board is the project **Hackathon board**: `https://github.com/users/AlphaShk/projects/3`
 (the owner adds you to it). Its columns are Todo, In progress, Waiting for VM, Done; each card
 is an issue of this repository. **PERSON:** open it once in the browser and, if it shows a
 table, choose the Board layout (top left of the view) to see the columns.

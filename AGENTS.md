@@ -144,7 +144,7 @@ they are read by the person at the review queue, not by developers.
 ## The board: GitHub issues
 
 Work is tracked as issues in this repository (`gh issue list`), shown as columns on the
-project "Hackathon board" (`https://github.com/users/<owner>/projects/<n>`, address from the owner): Todo, In progress,
+project "Hackathon board" (`https://github.com/users/AlphaShk/projects/3`): Todo, In progress,
 Waiting for VM, Done. Labels `A`, `B`, `C`, `D` name the owner's area (below), `needs-vm` means
 the step needs the one screen, `blocked` that it waits on something (say what in a comment).
 An agent takes **one** issue at a time: assign it (`gh issue edit <n> --add-assignee @me`) and
