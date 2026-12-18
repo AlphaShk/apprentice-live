@@ -18,9 +18,12 @@ die() { printf 'board: %s\n' "$*" >&2; exit 1; }
 [ $# -eq 2 ] || die "Use: scripts/board.sh <issue number> \"Todo|In progress|Waiting for VM|Done\""
 issue="$1"; status="$2"
 
-number="$(gh project list --owner "$OWNER" --format json --jq ".projects[] | select(.title == \"$TITLE\") | .number")" \
+# The board is the project named $TITLE that is linked to this repository (the owner may have
+# older boards of the same name, linked to other repositories).
+number="$(gh api graphql -f query='query($o:String!,$n:String!){repository(owner:$o,name:$n){projectsV2(first:20){nodes{number title}}}}' \
+    -f o="$OWNER" -f n="${REPO#*/}" --jq ".data.repository.projectsV2.nodes[] | select(.title == \"$TITLE\") | .number" | head -1)" \
     || die "gh cannot list the projects. Give it the permission once: gh auth refresh -h github.com -s project"
-[ -n "$number" ] || die "No project named '$TITLE' that you can see. Ask the owner to add you to it."
+[ -n "$number" ] || die "No project named '$TITLE' linked to $REPO that you can see. Ask the owner to add you to it."
 project_id="$(gh project view "$number" --owner "$OWNER" --format json --jq .id)"
 read -r field_id option_id < <(gh project field-list "$number" --owner "$OWNER" --format json \
     --jq ".fields[] | select(.name == \"Status\") | \"\(.id) \(.options[] | select(.name == \"$status\") | .id)\"")
