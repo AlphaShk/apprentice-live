@@ -14,8 +14,17 @@ Stack used: Python 3.11+, FastAPI + uvicorn, sqlite3 (stdlib), `openai` client f
 
 ## 1. Configuration (`config.py`)
 
-A minimal `.env` reader (lines `KEY="value"`, `#` comments, quotes stripped; real environment
-variables win), then a frozen `Settings`:
+The `.env` reader looks only at the file in the repository root. A line that starts with
+`export ` is skipped, and so is a comment line. Matching single or double quotes are taken
+off a value only when the same quote opens and closes it. An unquoted value is trimmed, and
+a `#` after the value stays part of it. A variable in the real environment wins over the
+same key in `.env`.
+
+An empty `APPRENTICE_PORT`, `XAI_TIMEOUT` or `APPRENTICE_LLM` counts as unset (defaults
+8765, 45 and `auto`). `APPRENTICE_LLM` is lower-cased. The model is on when `XAI_API_KEY`
+is non-empty and the mode is anything other than `off`.
+
+Then a frozen `Settings`:
 
 | Variable | Default | Use |
 | --- | --- | --- |
@@ -30,8 +39,12 @@ variables win), then a frozen `Settings`:
 | `APPRENTICE_SANDBOX_APPS` | empty | extra process names experiments may run on (research) |
 | `APPRENTICE_ALLOW_NETS` | empty | extra trusted networks, written as the host's own address with prefix, comma or semicolon separated |
 
-Fixed: guest root `C:\apprentice` on Windows. `guest_token()` creates a random 40-hex
-secret in `var/guest_token` on first use (mode 600). Directories are created at load.
+Fixed paths: the database is `var/apprentice.sqlite`, blobs are `var/blobs/`, the host copy
+of the Windows files is always the repository's `guest/` folder, and the guest root on
+Windows is `C:\apprentice`. Loading the settings creates the var, blobs and skills folders.
+`guest_token()` writes a random 40-hex secret to `var/guest_token` on first use (mode 600)
+and returns that same secret afterwards. Building the HTTP app reads the token, so the file
+exists as soon as the service runs.
 
 ---
 
@@ -39,18 +52,33 @@ secret in `var/guest_token` on first use (mode 600). Directories are created at 
 
 The Windows worker **long-polls** the host; the host never connects to the VM.
 
-- `call(kind, args, timeout)`: refuses at once if not connected ("start
-  C:\apprentice\start-worker.cmd (first time: apprentice guest pair)"). Holds an asyncio
-  lock for the whole round trip, so **only one command is ever in flight**. Puts
-  `{id (12 hex), type, args}` on a queue, waits on a future; on timeout removes it and raises
+- `call(kind, args, timeout)`: refuses at once if not connected ("The Windows worker is not
+  connected. Start C:\apprentice\start-worker.cmd (first time: apprentice guest pair).").
+  The caller takes the lock first and can wait as long as it needs for its turn; the clock
+  starts only once the command is queued. Only one command is ever out. The command is
+  `{id (12 hex), type, args}`. On timeout the waiting entry is removed, so a command that
+  is still queued is never handed out later, and the error is
   `GuestError("The Windows worker did not answer '<kind>' within N s.")`.
-- `poll(wait)`: called by the worker's HTTP request; returns the next command or None after
-  `wait` s. Commands whose caller already gave up are skipped. Marks the command in flight.
-- `resolve(body)`: `{id, ok, result | error}` completes the future (error -> `GuestError`).
-- `seen(boot)`: updates last-seen; a new `boot` id means the worker restarted: clear cached
-  info and call `on_boot` (the service then forgets which scripts the guest has).
+  The limit is 60 s unless the command has its own: ping 10 s, put_file 20 s, launch_app,
+  record_start, inspect and screenshot 30 s, record_stop 40 s (30 s when the demonstration
+  is cancelled), run_script 120 s, update 120 s. A developer exec uses the timeout in its
+  body, or 120 s when the body does not give one.
+- `poll(wait, boot)`: called by the worker's HTTP request. Marks the worker seen when the
+  request arrives and again when the hold ends. Returns the next command, or nothing after
+  `wait` seconds. A command whose caller already gave up is skipped. The command it returns
+  is marked in flight.
+- `resolve(body)`: `{id, ok, result | error}` completes the future and clears the in-flight
+  marker. The HTTP route always answers `{"ok": true}`. A result nobody is waiting for
+  (unknown id, or the caller already timed out) is dropped. `ok` true with no result gives
+  the caller `{}`. `ok` false with no error text gives "guest command failed". The body may
+  start with a UTF-8 BOM.
+- `seen(boot)`: updates last-seen. An empty boot id changes nothing else. The first
+  non-empty boot id after the service starts, and any later change of it, means the worker
+  restarted: cached worker info is cleared and `on_boot` runs (the service then forgets
+  which scripts the guest has).
 - `connected`: seen within 35 s, **or** busy with an in-flight command (a worker in a long
-  command does not poll but is still there).
+  command does not poll but is still there). Not connected before the first poll, and not
+  connected after 35 s of silence.
 
 Commands the service sends: `ping` (worker info: user, computer, interactive...),
 `put_file {path, content, bom}`, `run_script {script, record_json}` -> `{json,
@@ -82,11 +110,16 @@ One table `jobs`:
 | `stage` | `intake` (stopped by the contract), `run` (worker failed), `app` (the app answered) |
 | `attempts`, `created`, `started`, `finished` | UTC ISO ms timestamps |
 
-JSON columns decode to `[]` (answers, problems, log) or `{}` when empty. A lock wraps every
-statement (one connection shared across threads). **On start-up any `running` job becomes
-`error`** with "Service restarted while this record was being entered; check the app before
-retrying." Operations: add, get, update (only known columns), next_queued (lowest seq),
-list (filter by status/batch/skill, newest first, limit), counts by status, clear.
+JSON columns decode to `[]` (answers, problems, log) or `{}` when empty, including a NULL
+or blank cell. A lock wraps every statement (one connection shared across threads).
+**On start-up any `running` job becomes `error`** with stage `run` and "Service restarted
+while this record was being entered; check the app before retrying." `finished` stays
+empty. `attempts` starts at 0 and goes up by one each time `next_queued` picks the job up,
+including a run that is later stopped at intake. A retry does not put `attempts` back to 0.
+Updating an unknown column raises. Operations: add, get, update (only known columns),
+next_queued (lowest seq, and counts the pickup), list (filter by status/batch/skill, newest
+first, default limit 300, never more than 1000), counts by status, clear.
+`GET /api/jobs` uses that same default and caps a requested limit at 1000.
 
 **Job states**: `queued -> running -> ok | rejected | needs_review | error`;
 `needs_review/rejected/error -> queued` (retry) or `dismissed`. Terminal set: ok, rejected,
@@ -221,13 +254,13 @@ Errors: `ServiceError` -> its status with `{"detail": "<sentence>"}`; `GuestErro
 | POST `/api/lab/screenshot` | - | `{blob}` |
 | POST `/api/skills/{name}/run` | record JSON; query `wait=true`, `timeout=90` | the job (after the outcome, or queued if `wait=false`) |
 | POST `/api/skills/{name}/batch` | JSON array, or CSV with header (by content type or leading `[`) | `{batch, count, jobs}` |
-| GET `/api/jobs` | `status`, `batch`, `skill`, `limit` (max 1000) | jobs, newest first |
+| GET `/api/jobs` | `status`, `batch`, `skill`, `limit` (default 300, capped at 1000) | jobs, newest first |
 | GET `/api/jobs/{id}` | - | one job (404) |
 | POST `/api/jobs/{id}/retry` | `{record?, answer?, mapping?}` | the re-queued job |
 | POST `/api/jobs/{id}/dismiss` | - | the job |
 | POST `/api/queue/resume` | - | `{ok}` |
 | POST `/api/jobs/clear` | - | `{ok}` (deletes all jobs) |
-| GET `/api/blobs/{name}` | name `^[A-Za-z0-9._-]{1,80}$` | the file (screenshots) |
+| GET `/api/blobs/{name}` | name `^[A-Za-z0-9._-]{1,80}$` | the file (screenshots). A bad or missing name is 404 `No such file.` |
 | GET `/api/samples` | - | `{example, csv}` from `data/` |
 | GET `/` | - | the page |
 
@@ -235,32 +268,40 @@ Errors: `ServiceError` -> its status with `{"detail": "<sentence>"}`; `GuestErro
 
 | Route | Purpose |
 | --- | --- |
-| GET `/guest/poll?wait=20&boot=<id>` | long poll (wait clamped 1..25 s); 204 when nothing; command JSON is **ASCII-only** (PowerShell 5.1 guesses encodings badly) |
-| POST `/guest/result` | `{id, ok, result, error}`; body decoded as UTF-8 with optional BOM |
-| POST `/guest/blob/{name}` | upload a trace, inspection or screenshot into `var/blobs` |
+| GET `/guest/poll?wait=20&boot=<id>` | long poll (wait clamped 1..25 s); 204 when nothing; command JSON is **ASCII-only** (PowerShell 5.1 guesses encodings badly). Seen on arrival and again when the hold ends |
+| POST `/guest/result` | `{id, ok, result, error}`; always answers `{"ok": true}`. Body decoded as UTF-8 with optional BOM. `ok` true without `result` is `{}` for the waiter; `ok` false without error text is "guest command failed". An id nobody is waiting for is dropped |
+| POST `/guest/blob/{name}` | raw body, overwrites, answers `{"ok": true}`. The name is 1 to 80 letters, digits, dots, underscores or hyphens. A bad name is 400 `bad blob name` |
 | GET `/guest/bundle.zip` | `LegacyUI.psm1`, `worker.ps1`, `dist/*.exe|*.config`, `tests/*.ps1` under `guest/` |
-| POST `/guest/dev/pairing` | open pairing for `minutes` (default 10, 1..30) |
+| POST `/guest/dev/pairing` | open pairing. Needs the token. `minutes` comes from the JSON body, default 10, fractions allowed, held between 1 and 30 (0 becomes 1, 99 becomes 30). The answer says the minutes granted. One deadline, kept in memory: a restart closes it, and opening again moves it |
 | POST `/guest/dev/exec` | `{command, timeout}` -> `{output}` |
 | POST `/guest/dev/update` | send current Windows files and restart the worker |
 
-**Pairing `/p`** (no token, so typeable by hand): answers **once** and only while pairing
-is open; returns a PowerShell bootstrap that sets process execution policy to Bypass, stops
-old workers / recorder / demo app, downloads the bundle with the token header (no proxy),
-expands it under `C:\apprentice`, writes `start-worker.cmd` (loops while the worker exits
-with code 42 = "restart me with new files") and starts it minimized. Closed -> 403 "Pairing
-is closed. On the host run: apprentice guest pair". The bootstrap carries the token, hence
-the one-shot window.
+**Pairing `/p`** (no token, so typeable by hand, but it still goes through `only_local`):
+answers **once** and only while pairing is open. The window closes before the reply is
+written, so the address cannot be used twice. Open: 200, the PowerShell bootstrap as plain
+text. The host address written into that script and into `start-worker.cmd` is the
+request's own base URL with no trailing slash. The script sets the process execution policy
+to Bypass, stops old workers, the recorder and the demo app, downloads the bundle with the
+token header (no proxy), expands it under `C:\apprentice`, writes `start-worker.cmd` (loops
+while the worker exits with code 42) and starts it minimized. Closed, or past the deadline:
+403, plain text "Pairing is closed. On the host run: apprentice guest pair". The bootstrap
+carries the token, hence the one-shot window.
 
 ### only_local middleware
 
 The service binds `0.0.0.0` so the VM can reach it, and the middleware refuses every
 client that is not on an allowed network (403 "This service only answers the local machine
-and its virtual machines."). Allowed: `127.0.0.0/8`; every network from `ifconfig` on an
-interface named `bridge1NN` or `vmnetN` (VMware Fusion host-only/NAT), computed from address
-and hex netmask; plus `APPRENTICE_ALLOW_NETS`. The test client host `testclient` is allowed.
-The network list also tells `guest pair`/`guest status` which host addresses Windows can
-dial (the host's own address on each VM network). Then, for `/guest/*`, the token header is
-checked (401).
+and its virtual machines."). The decision is IPv4 on purpose: an IPv6 client, including
+`::1`, and a missing or unreadable client address are refused. Allowed: `127.0.0.0/8`;
+every network from `ifconfig` (5 s timeout) on an interface named `bridge1NN` or `vmnetN`
+(VMware and UTM host networks), computed from the address and the hex netmask; plus
+`APPRENTICE_ALLOW_NETS`, split on commas or semicolons, trimmed, a bad entry skipped
+without a crash. Configured networks are added even when `ifconfig` fails. The list is
+worked out once at start-up, so a new network needs a restart. It also tells `guest pair`
+and `guest status` which host addresses Windows can dial (the host's own address on each
+network, loopback left out, most recently found first). Then, for `/guest/*`, the token is
+checked. Only the `X-Apprentice-Token` header counts; a token in the query string is 401
+even when the header is right. The 401 body is JSON `{"detail": "Missing or wrong guest token."}`.
 
 ---
 
@@ -322,10 +363,10 @@ Grok Build finds it through `.grok/config.toml`: `[mcp_servers.apprentice]` with
 | --- | --- |
 | `serve [--port]` | uvicorn on `0.0.0.0:<port>`, log level warning |
 | `build` | `dotnet build -c Release` of `guest/legacy_app` and `guest/recorder` -> `guest/dist/*.exe` |
-| `guest pair` | open pairing (10 min) and print `irm http://<host>:<port>/p \| iex`, one line per VM network |
+| `guest pair` | POST `{}` to `http://127.0.0.1:<port>/guest/dev/pairing` with the token header (300 s timeout). Prints "Pairing is open for N minutes, for one use.", then `irm http://<host>:<port>/p \| iex`, one line per allowed non-loopback network, most recently found first, with a hint to try the next line if one cannot connect, and a hint that the worker later starts from `start-worker.cmd`. The CLI adds the token header itself on every `/guest/` path. An HTTP error exits with `<status>: <body>` |
 | `guest update` | send the Windows files and restart the worker |
 | `guest exec "<ps>"` | run PowerShell in the worker, print its output |
-| `guest status` | worker connected?, screen user, host addresses, skills (do not paste its output publicly) |
+| `guest status` | whether the worker is connected, and the host addresses it can be reached on (do not paste its output publicly) |
 | `learn SKILL [--trace] [--example]` | rebuild a skill from a saved trace (defaults: the skill's own files); prints fields, steps, engine, notes |
 | `selftest [--no-deploy] [--style mouse\|keys\|hasty\|typos]` | end-to-end on the real guest (section 8) |
 | `mcp` | the stdio server; `--list` tools as an agent sees them (name, description, each property with required/optional and type or enum); `--call TOOL [json or file.json]` |
