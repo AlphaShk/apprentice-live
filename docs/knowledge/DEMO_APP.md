@@ -81,9 +81,13 @@ The shortcut texts after the tab are display only; the keys are handled at form 
 | Key | Effect |
 | --- | --- |
 | F2 | new document (also while editing: clears the current entry without asking) |
-| F10 | book; the key press is suppressed so Windows does not activate the menu bar |
+| F10 | book; the key press is suppressed so Windows does not activate the menu bar. When no entry is open it does nothing: no dialog, status unchanged |
 | Esc | cancel; does nothing when not editing |
 | Enter, Tab, arrows | standard control behaviour; there is no default (Accept) button on the form |
+
+Menu items are never disabled. F10, Beleg > Buchen, Esc and Beleg > Abbruch do nothing when no entry is open: no dialog, and the status text stays as it was. Only the Buchen and Abbruch buttons show as disabled.
+
+Datei > Beenden and the window's close button close at once, without a question, even with an unsaved entry open. That entry is lost.
 
 Buttons: `Command1` = new document, `Command2` = book, `Command3` = cancel. Mnemonics:
 Alt+N, Alt+B, Alt+A on the buttons; the menus use Alt+D, Alt+B (Beleg, the same letter as the
@@ -96,7 +100,7 @@ Buchen button) and Alt+?. Do not rely on Alt+B.
 | Program start | "Bereit.  F2 = Neuer Beleg" (two spaces after the period) | off: frame, Buchen and Abbruch disabled | - |
 | F2 / Neu | "Neuer Beleg.  F10 = Buchen, Esc = Abbruch" (two spaces) | on; all fields cleared, both combos with no selection, check box off | Text1 |
 | Esc / Abbruch while editing | "Erfassung abgebrochen." | off; fields cleared | Command1 |
-| Validation error | "Fehler E0xx" (code only), set before the error box appears | stays on; nothing cleared | the offending field after OK |
+| Validation error | "Fehler E0xx" (code only), set before the error box appears and still there after OK | stays on; nothing cleared | the offending field after OK |
 | W101 or the confirmation answered No | "Buchung nicht durchgeführt." | stays on; nothing cleared | unchanged |
 | Booked | "Beleg 2026-000001 gebucht." | off; fields cleared | Command1 |
 
@@ -161,7 +165,8 @@ does not trust the Windows "German (Austria)" settings, which differ between ver
 
 Nothing is checked while typing; everything is checked in this order when booking, and only the
 **first** failure is shown. Each failure shows a modal message box: text "Fehler <code>:
-<message>", caption "FIBU-EINGANG", OK button only, error icon. Input values are trimmed first.
+<message>", caption "FIBU-EINGANG", OK button only, error icon. Input values are trimmed
+before they are checked. E011's message is the exception: it contains the KSt text as typed.
 
 | Order | Code | Condition | Message box text (exact) | Focus afterwards |
 | --- | --- | --- | --- | --- |
@@ -176,7 +181,7 @@ Nothing is checked while typing; everything is checked in this order when bookin
 | 9 | E008 | Netto is zero | "Fehler E008: Netto muss größer 0 sein." | Text5 |
 | 10 | E009 | no USt selected | "Fehler E009: USt fehlt." | Combo1 |
 | 11 | E010 | no ZlgBed selected | "Fehler E010: ZlgBed fehlt." | Combo2 |
-| 12 | E011 | KSt not in the list (also when empty) | "Fehler E011: KSt 9999 unbekannt." (with the value typed) | Text7 |
+| 12 | E011 | trimmed KSt not in the list (also when empty) | "Fehler E011: KSt 9999 unbekannt." The message contains the field text as typed. Empty KSt gives "Fehler E011: KSt  unbekannt." (two spaces between KSt and unbekannt). | Text7 |
 | 13 | E012 | IBAN fails the check (below) | "Fehler E012: IBAN ungültig (Prüfziffer)." | Text8 |
 | 14 | E014 | Text longer than 40 characters | "Fehler E014: Text zu lang (max. 40 Zeichen)." | Text9 |
 | 15 | E013 | the pair (LiefNr, BelegNr) was booked before, case-insensitive | "Fehler E013: Beleg RE-2026-1187 für Lieferant 4711 bereits gebucht." | Text3 |
@@ -294,10 +299,27 @@ that date or every row fails with E006.
 | Target framework | `net48` (.NET Framework 4.8) | installed on every Windows 10/11, so no runtime to deploy; the SDK pulls the reference assemblies, so it cross-compiles with `dotnet build -c Release` on macOS |
 | Language | C# 7.3, nullable disabled | the newest C# the net48 tooling supports by default |
 | References | `System.Windows.Forms`, `System.Drawing` | |
-| Output | `guest/dist/FibuEingang.exe`, no target-framework subfolder, no debug symbols, satellite resources `en` only, no XML docs | one plain exe to copy to the VM |
+| Output | `guest/dist/FibuEingang.exe`, no target-framework subfolder, no debug symbols, satellite resources `en` only, no XML docs | the build also writes `FibuEingang.exe.config` beside the exe to name the v4.0 runtime; that file is not a second program |
 | Platform | AnyCPU, no `PlatformTarget`, not single-file (not needed for net48: the framework is on the machine) | |
 | ARM | the VM is Windows 11 on ARM (VMware Fusion on Apple silicon). An AnyCPU .NET Framework program targeting a version before 4.8.1 runs there as emulated x64; UI Automation across that boundary works | measured in the prototype; do not switch to net481 or ARM64 without retesting UI Automation |
 | Source encoding | UTF-8 (the strings contain ä, ö, ü, ß) | |
+| Prefer32Bit | false | AnyCPU then runs as 64-bit, which on the ARM VM is emulated x64. UI Automation was measured across that boundary; a 32-bit preference would be a different process |
 
 The recorder (`ApprenticeRecorder.exe`) uses the same settings as a console `Exe` with extra
 references `WindowsBase`, `UIAutomationClient`, `UIAutomationTypes`.
+
+## 13. What UI Automation sees, and what stays on screen
+
+StatusBar1 is seen by UI Automation as control type StatusBar, and its Name is the current status text.
+
+The list (ListView1) shows per row, in this order: booking number, LiefNr, BelegNr, BelDat as `dd.MM.yyyy`, the Brutto text exactly as shown in Text6, KSt, and Text with every semicolon replaced by a comma. Netto, USt, ZlgBed, IBAN and Zlg.sperre are stored in the file but not shown. Rows loaded from the file at start use the same mapping.
+
+A status text stays until the next action sets another. After an error box is closed with OK the bar still reads "Fehler E0xx". Replay therefore compares with the text read before pressing Buchen.
+
+E011 puts the KSt value into the message as typed. With KSt empty the text has two spaces: "Fehler E011: KSt  unbekannt."
+
+Every message box is a standard Windows message box: a separate top-level window of class `#32770` owned by the main window, title "FIBU-EINGANG" (or "Info" for the about box), the message as a Text element with AutomationId `65535`. Yes has AutomationId "6", No has "7". OK in an OK-only box was read on the VM as AutomationId "2" (name "OK" on an English Windows, and it has the focus when the box opens). Button names follow the Windows display language ("Yes"/"No" on an English Windows, "Ja"/"Nein" on a German one), so everything that presses them matches the AutomationId first.
+
+The Yes/No boxes have no Cancel. Esc does nothing, and clicking the title-bar Close control does not close the box. UI Automation still lists that control (AutomationId "Close", name "Close") and reports it enabled. The OK-only box closes with Enter, Esc or Space. A one-line message is read back with no line break. Where the text has a line break, UI Automation returns CRLF, as in the W101 question.
+
+Two other demonstration programs already live under `demo_apps/` and are not this one: ACME Business Manager 2003 (screen only, many windows, no API) and Nimbus CRM (a web page plus a REST API). FIBU-EINGANG is the single screen `guest/legacy_app` builds, and the one the recording and the service book.

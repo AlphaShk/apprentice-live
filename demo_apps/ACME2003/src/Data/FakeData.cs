@@ -44,7 +44,7 @@ public static class FakeData
         "Isartal Klebstoffe GmbH|Germany|Landshut|Adhesives|Markus Lechner", "Saar Arbeitsschutz GmbH|Germany|Saarlouis|Safety|Nicole Braun",
         "Donau Kunststoff GmbH|Austria|Krems|Packaging|Franz Gruber", "Tauern Stahlwaren GmbH|Austria|Villach|Tools|Elisabeth Moser",
         "Papeterie du Rhône SA|France|Valence|Paper|Luc Garnier", "Outillage Bressan SARL|France|Bourg-en-Bresse|Tools|Sophie Perrin",
-        "Cartonnages Vosgiens SAS|France|Épinal|Packaging|Denis Claudel", "Imballaggi Padani S.p.A.|Italy|Piacenza|Packaging|Paolo Conti",
+        "Cartonnages Vosgiens SAS|France|Épinal|Packaging|Denis Moreau", "Imballaggi Padani S.p.A.|Italy|Piacenza|Packaging|Paolo Conti",
         "Viteria Brianza S.r.l.|Italy|Monza|Fasteners|Chiara Galli", "Colle Adriatiche S.r.l.|Italy|Rimini|Adhesives|Davide Serra",
         "Maas Magazijninrichting B.V.|Netherlands|Venlo|Warehouse|Joost Peeters", "Waddenzee Safety B.V.|Netherlands|Harlingen|Safety|Femke Visser",
         "Schelde Kantoor NV|Belgium|Antwerpen|Office|Wim Claes", "Ardennes Outils SPRL|Belgium|Bastogne|Tools|Julie Lambert",
