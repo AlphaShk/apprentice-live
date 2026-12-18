@@ -31,6 +31,13 @@ Import-Module -Name (Join-Path $PSScriptRoot '..\LegacyUI.psm1') -DisableNameChe
 
 $script:App = Connect-LegacyApp $ProcessName
 $script:NoMods = New-Object 'uint16[]' 0
+# No hand presses two keys within a millisecond. The recorder aims a key at the control that
+# has the focus when it is pressed; keys closer together than the app moves the focus (Tab,
+# Home, Tab in 2 ms) land on the field before. 40 ms is still far inside the recorder's
+# 250-400 ms between looks, which is what hasty is meant to beat.
+$script:KeyGapMs = $PauseMs
+if ($script:KeyGapMs -lt 40) { $script:KeyGapMs = 40 }
+if ($script:KeyGapMs -gt 120) { $script:KeyGapMs = 120 }
 
 function Wait-Pause {
     if ($PauseMs -gt 0) { Start-Sleep -Milliseconds $PauseMs }
@@ -40,16 +47,11 @@ function Send-HumanKey([string]$Name) {
     $code = Resolve-UiVirtualKey $Name
     if ($code -lt 0) { throw ("Unknown key '{0}'." -f $Name) }
     [ApprenticeNative]::Chord($script:NoMods, [uint16]$code)
+    Start-Sleep -Milliseconds $script:KeyGapMs
 }
 
 function Send-HumanKeys([string]$Name, [int]$Times) {
-    $gap = $PauseMs
-    if ($gap -lt 15) { $gap = 15 }
-    if ($gap -gt 120) { $gap = 120 }
-    for ($i = 0; $i -lt $Times; $i++) {
-        Send-HumanKey $Name
-        Start-Sleep -Milliseconds $gap
-    }
+    for ($i = 0; $i -lt $Times; $i++) { Send-HumanKey $Name }
 }
 
 function Invoke-HumanClickAt($Element) {

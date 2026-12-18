@@ -680,9 +680,12 @@ instant after Tab, before the recorder has looked; catches the pending-key logic
 `-KeyDelayMs 300 -PauseMs 800`.
 
 Helpers, in words: click a control = find it by id and type, click the centre of its
-`BoundingRectangle`, wait 350 ms; press a key n times with a gap of `PauseMs` clamped to
-15..120 ms; after opening the dialog, wait up to 4 s with `Wait-UiDialog` and fail loudly if it
-does not appear. Clicks by coordinates are fine here (it imitates a hand) and only here.
+`BoundingRectangle`, wait 350 ms; after every key (Tab, Home, Down, F2, ...) wait `PauseMs`
+clamped to 40..120 ms; after opening the dialog, wait up to 4 s with `Wait-UiDialog` and fail
+loudly if it does not appear. The 40 ms floor matters: the recorder aims a key at the control
+that has the focus when it is pressed, so Tab, Home, Tab within 2 ms (no hand does that) files
+the Home under the field before and loses the drop-down's binding. 40 ms is still far inside
+the recorder's 250..400 ms between looks, which is what `hasty` has to beat. Clicks by coordinates are fine here (it imitates a hand) and only here.
 
 ---
 
