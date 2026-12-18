@@ -1,0 +1,3 @@
+Book this invoice: supplier 4711, Holzbau Maier GmbH, invoice RE-2026-1201 of 10 December 2026, 480 euros net, 20 % VAT, payment terms NET30, cost centre 3100, IBAN AT611904300234573201, text Kanthölzer.
+
+And the next one from the same supplier, RE-2026-1202, same data, 15,000 euros net.
