@@ -560,8 +560,8 @@
       "app_says": "Fehler E013: Beleg RE-2026-1187 für Lieferant 4711 bereits gebucht.",
       "meaning": "",
       "evidence": {
-        "record": "d61ef1deb9",
-        "screenshot": "shot-ff0effa03ea9.png"
+        "record": "4016beab60",
+        "screenshot": "shot-9cb6de25d559.png"
       },
       "source": "observed"
     },
@@ -576,8 +576,8 @@
       "app_says": "Fehler E002: Lieferant 9999 nicht im Stamm.",
       "meaning": "",
       "evidence": {
-        "record": "d58e8c0b1f",
-        "screenshot": "shot-0ac542829c21.png"
+        "record": "e82a9f7d85",
+        "screenshot": "shot-9c9c1bcb3644.png"
       },
       "source": "observed"
     },
@@ -592,8 +592,8 @@
       "app_says": "Fehler E006: BelDat liegt in der Zukunft.",
       "meaning": "",
       "evidence": {
-        "record": "a6923d5154",
-        "screenshot": "shot-9d36c0259cc6.png"
+        "record": "48592cc66d",
+        "screenshot": "shot-957741191d09.png"
       },
       "source": "observed"
     },
@@ -608,8 +608,8 @@
       "app_says": "Fehler E008: Netto muss größer 0 sein.",
       "meaning": "",
       "evidence": {
-        "record": "93c53d8578",
-        "screenshot": "shot-a265daca6f2d.png"
+        "record": "b7d6573c23",
+        "screenshot": "shot-9bcfaa8654c8.png"
       },
       "source": "observed"
     },
@@ -624,8 +624,8 @@
       "app_says": "Fehler E007: Netto ungültig (Format 1.234,56).",
       "meaning": "",
       "evidence": {
-        "record": "da81e9fea8",
-        "screenshot": "shot-35319e10a5da.png"
+        "record": "b5014a8e3f",
+        "screenshot": "shot-eb8fc13c57a4.png"
       },
       "source": "observed"
     },
@@ -640,8 +640,8 @@
       "app_says": "W101: Betrag über Freigabegrenze (10.000,00). Trotzdem buchen?",
       "meaning": "",
       "evidence": {
-        "record": "8c586cb3e5",
-        "screenshot": "shot-4a1fa0ff24cd.png"
+        "record": "266c169fe4",
+        "screenshot": "shot-48de8d93761e.png"
       },
       "source": "observed",
       "buttons": [
@@ -660,8 +660,8 @@
       "app_says": "Fehler E011: KSt 9999 unbekannt.",
       "meaning": "",
       "evidence": {
-        "record": "18b15fa408",
-        "screenshot": "shot-16149399b460.png"
+        "record": "41c82dbfbe",
+        "screenshot": "shot-eeefc9a5608a.png"
       },
       "source": "observed"
     },
@@ -676,8 +676,8 @@
       "app_says": "Fehler E012: IBAN ungültig (Prüfziffer).",
       "meaning": "",
       "evidence": {
-        "record": "fefe9a436a",
-        "screenshot": "shot-50e34bc62e0f.png"
+        "record": "23135602fa",
+        "screenshot": "shot-a5a8c58327e1.png"
       },
       "source": "observed"
     },
@@ -692,8 +692,8 @@
       "app_says": "Fehler E014: Text zu lang (max. 40 Zeichen).",
       "meaning": "",
       "evidence": {
-        "record": "a862ccc17e",
-        "screenshot": "shot-05341d2c2e30.png"
+        "record": "800643d22f",
+        "screenshot": "shot-c725dbc3089f.png"
       },
       "source": "observed"
     }
