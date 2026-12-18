@@ -168,13 +168,28 @@ _DATE_FORMATS: dict[str, dict] = {
 _DATE_NEEDS_BOTH = "a date conversion needs both an input format and an output format"
 
 
+# docs/ARCHITECTURE.md and older contracts spell the same formats in strftime. They are exact
+# synonyms of the labels above, not a looser parse.
+_STRFTIME_LABELS = {
+    "%Y-%m-%d": "YYYY-MM-DD",
+    "%Y-%m-%dT%H:%M:%S": "YYYY-MM-DDTHH:MM:SS",
+    "%d.%m.%Y": "DD.MM.YYYY",
+    "%d.%m.%y": "DD.MM.YY",
+    "%Y%m%d": "YYYYMMDD",
+    "%d/%m/%Y": "DD/MM/YYYY",
+    "%m/%d/%Y": "MM/DD/YYYY",
+    "%d%m%Y": "DDMMYYYY",
+    "%d%m%y": "DDMMYY",
+}
+
+
 def _date_side(step: dict, side: str) -> str | None:
     if side not in step:
         return None
     label = step[side]
     if not isinstance(label, str) or label.strip() == "":
         return None
-    return label
+    return _STRFTIME_LABELS.get(label, label)
 
 
 def _parse_date(text: str, label: str) -> tuple[int, int, int, int, int, int]:

@@ -124,6 +124,8 @@ the no-break space U+00A0 and the narrow no-break space U+202F. Anything else ra
 
 An unknown op name is a programming error: `ValueError` with the message "unknown transform op 'foo'".
 An unknown date label is a `ValueError` too. A missing or blank date label is `Unclear`.
+The strftime spellings of the same labels (`%Y-%m-%d`, `%d.%m.%Y`, ... as in
+`docs/ARCHITECTURE.md`) are accepted as exact synonyms.
 
 `text` does not trim a string. `trim`, `upper`, `lower`, `strip_spaces` and `group` send a non-string through `canon` first, so `4711.0` through `trim` gives `"4711"`.
 
@@ -213,7 +215,8 @@ or that number / 100 (scale 100); every option has a first number and they are a
 distinct. Then each option's code is its first number / scale. The non-demonstrated codes
 are listed under `inferred`. Otherwise the chain is left as one pair. Example: `20 -> "20 %
 Normalsatz"` gives `13 -> "13 % ermaessigt"`, `10`, `0`. `NET30 -> "30 Tage netto"` stays
-one pair (not every option has a number).
+one pair: the code `NET30` is not a number (and two options, "14 Tage netto" and "14 Tage 2 %
+Skonto", share their first number).
 
 ### Bindings reached without proof (exactly two kinds; do not add a third)
 

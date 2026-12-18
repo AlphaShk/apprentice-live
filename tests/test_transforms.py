@@ -164,8 +164,16 @@ def test_date_missing_format_is_unclear_and_unknown_label_is_value_error():
         apply_chain("2026-12-03", [{"op": "date", "in": "YYYY-MM-DD"}])
     assert str(caught.value) == "a date conversion needs both an input format and an output format"
     with pytest.raises(ValueError) as caught:
-        apply_chain("2026-12-03", [{"op": "date", "in": "%Y-%m-%d", "out": "DD.MM.YYYY"}])
-    assert str(caught.value) == "unknown date format '%Y-%m-%d'"
+        apply_chain("2026-12-03", [{"op": "date", "in": "%B %d, %Y", "out": "DD.MM.YYYY"}])
+    assert str(caught.value) == "unknown date format '%B %d, %Y'"
+
+
+def test_date_accepts_strftime_spellings_of_the_same_labels():
+    # docs/ARCHITECTURE.md writes date chains in strftime; they are exact synonyms.
+    assert apply_chain("2026-12-03", [{"op": "date", "in": "%Y-%m-%d", "out": "%d.%m.%Y"}]) == "03.12.2026"
+    with pytest.raises(Unclear) as caught:
+        apply_chain("03/12/2026", [{"op": "date", "in": "%Y-%m-%d", "out": "%d.%m.%Y"}])
+    assert str(caught.value) == "date '03/12/2026' is not in the taught format YYYY-MM-DD"
 
 
 def test_decimal_defaults_and_plain_forms():
