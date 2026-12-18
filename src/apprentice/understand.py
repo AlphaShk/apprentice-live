@@ -227,6 +227,7 @@ def derive_steps(trace: dict, controls: dict[str, dict]) -> tuple[list[dict], li
     dialogs: dict[str, dict] = {}
     open_stack: list[str] = []
     by_control: dict[str, dict] = {}
+    page = ""  # the tab page last clicked; controls are told apart per page
     menu: list[tuple[int, str]] = []
 
     def flush_menu() -> None:
@@ -280,7 +281,7 @@ def derive_steps(trace: dict, controls: dict[str, dict]) -> tuple[list[dict], li
                 do = "check"
             else:
                 continue
-            key = target.get("key") or ""
+            key = (target.get("key") or "") + "@" + page
             value = event.get("new")
             value = "" if value is None else str(value)
             if key in by_control:
@@ -310,6 +311,9 @@ def derive_steps(trace: dict, controls: dict[str, dict]) -> tuple[list[dict], li
                            "label": clean_label(target.get("name")), "event": index}
                     if not (steps and steps[-1]["do"] == "tab" and steps[-1]["target"] == tab["target"]):
                         steps.append(tab)
+                    # Keys count controls of a type among those on screen, so 'ComboBox[1]' on
+                    # this page is another control than 'ComboBox[1]' on the page before.
+                    page = tab["label"]
                 continue
             if _in_button(target):
                 button = _button_of(target)
@@ -330,6 +334,9 @@ def derive_steps(trace: dict, controls: dict[str, dict]) -> tuple[list[dict], li
             mods = list(event.get("mods") or [])
             if key == "TAB" and not mods:
                 continue
+            if "CTRL" in mods and (key in ("PGDN", "PGUP") or key == "TAB"):
+                # These turn to another tab page: the same keys mean other controls there.
+                page += "<" if key == "PGUP" or "SHIFT" in mods else ">"
             in_dialog = (target and not _is_main(target)) or (not target and open_stack)
             if in_dialog:
                 window_key = (target.get("window") or {}).get("key") if target else open_stack[-1]

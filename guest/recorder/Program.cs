@@ -414,6 +414,9 @@ namespace ApprenticeRecorder
             if (vk == 0x0D) return "ENTER";
             if (vk == 0x09) return "TAB";
             if (vk == 0x1B) return "ESC";
+            // Ctrl+PageDown / Ctrl+PageUp turn the page of a tab control (Ctrl+Tab is the MDI's).
+            if (ctrl && vk == 0x22) return "PGDN";
+            if (ctrl && vk == 0x21) return "PGUP";
             if (vk == 0x20)
             {
                 // In a text field a space is a character.
