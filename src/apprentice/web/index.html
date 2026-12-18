@@ -6,44 +6,54 @@
 <title>Apprentice</title>
 <style>
   :root {
-    --ink: #1c1915;
-    --paper: #f6f3ec;
-    --card: #fffdf8;
-    --line: #e4dccf;
-    --quiet: #5e584f;
-    --green: #1c6b45;
-    --green-bg: #e5f4eb;
-    --red: #8e2b2b;
-    --red-bg: #f8e6e4;
-    --amber: #8a5a00;
-    --amber-bg: #f8efd4;
-    --blue: #1d4e89;
-    --blue-bg: #e5eef8;
-    --grey: #5c5852;
-    --grey-bg: #eeeae3;
+    color-scheme: dark;
+    --paper: #0d0d0f;
+    --card: #161618;
+    --card-2: #1c1c1f;
+    --card-3: #232326;
+    --ink: #ededed;
+    --quiet: rgba(237, 237, 237, 0.6);
+    --faint: rgba(237, 237, 237, 0.4);
+    --line: rgba(237, 237, 237, 0.1);
+    --line-strong: rgba(237, 237, 237, 0.2);
+    --green: #4ade80;
+    --green-bg: rgba(74, 222, 128, 0.12);
+    --red: #f87171;
+    --red-bg: rgba(248, 113, 113, 0.12);
+    --amber: #fbbf24;
+    --amber-bg: rgba(251, 191, 36, 0.12);
+    --blue: #7cb7ff;
+    --blue-bg: rgba(124, 183, 255, 0.12);
+    --grey: rgba(237, 237, 237, 0.6);
+    --grey-bg: rgba(237, 237, 237, 0.08);
+    --sans: "Onest", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font: 18px/1.45 "Segoe UI", "Helvetica Neue", sans-serif;
+    font: 400 18px/1.45 var(--sans);
     color: var(--ink);
     background: var(--paper);
   }
+  h1, h2, h3 { font-weight: 500; }
+  a { color: #ededed; text-decoration: underline; }
   header {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 16px;
     padding: 16px 24px;
-    background: #221e1a;
-    color: #f6f3ec;
+    background: #0d0d0f;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
   }
-  header h1 { margin: 0; font-size: 32px; font-weight: 650; letter-spacing: 0.01em; }
+  header h1 { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: 0.01em; }
   .pills { display: flex; gap: 8px; flex-wrap: wrap; }
-  .pill { border-radius: 999px; padding: 6px 12px; font-size: 16px; background: #3a342c; }
-  .pill.green { background: var(--green); color: white; }
-  .pill.red { background: var(--red); color: white; }
-  .pill.grey { background: #6b6560; color: white; }
+  .pill { border-radius: 999px; padding: 6px 12px; font-size: 16px; background: var(--card-3); color: var(--ink); }
+  .pill.green { background: var(--green-bg); color: var(--green); border: 1px solid rgba(74, 222, 128, 0.4); }
+  .pill.red { background: var(--red-bg); color: var(--red); border: 1px solid rgba(248, 113, 113, 0.4); }
+  .pill.grey { background: var(--grey-bg); color: var(--grey); border: 1px solid rgba(237, 237, 237, 0.4); }
   #paused {
     display: flex;
     align-items: center;
@@ -65,32 +75,40 @@
   section {
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 10px;
     padding: 16px;
   }
   section h2 { margin: 0 0 12px; font-size: 24px; }
   label { display: block; margin: 10px 0 4px; color: var(--quiet); font-size: 15px; }
   input[type="text"], select, textarea {
     width: 100%;
-    font: 16px/1.4 Consolas, "Courier New", monospace;
+    font: 16px/1.4 var(--mono);
     color: var(--ink);
-    background: white;
-    border: 1px solid #d9d0c3;
+    background: var(--card-2);
+    border: 1px solid var(--line-strong);
     border-radius: 8px;
     padding: 8px;
   }
+  input[type="text"]:focus, select:focus, textarea:focus {
+    outline: none;
+    box-shadow: none;
+    border-color: #ededed;
+  }
+  ::placeholder { color: var(--faint); }
   textarea { min-height: 140px; resize: vertical; }
   button, .file {
-    font: 16px/1.2 "Segoe UI", sans-serif;
+    font: 500 16px/1.2 var(--sans);
     padding: 8px 14px;
-    border-radius: 8px;
-    border: 1px solid #c9bfb0;
-    background: white;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: transparent;
     color: var(--ink);
     cursor: pointer;
   }
-  button:disabled { opacity: 0.45; cursor: default; }
-  button.primary { background: #221e1a; color: white; border-color: #221e1a; }
+  button:not(.chip):not(:disabled):hover { background: var(--card-3); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary { background: #ededed; color: #0d0d0f; border-color: #ededed; }
+  button.primary:not(:disabled):hover { background: #d4d4d4; border-color: #d4d4d4; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
   .err { min-height: 1.2em; margin: 4px 0 0; color: var(--red); font-size: 15px; }
   .quiet { color: var(--quiet); font-size: 15px; }
@@ -104,9 +122,9 @@
   #watch[hidden] { display: none; }
   table { width: 100%; border-collapse: collapse; font-size: 16px; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--quiet); font-weight: 600; font-size: 14px; }
+  th { color: var(--quiet); font-weight: 500; font-size: 14px; background: var(--card-2); }
   tr.record { cursor: pointer; }
-  tr.record:hover { background: #faf6ef; }
+  tr.record:hover { background: var(--card-3); }
   .chip {
     border-radius: 999px;
     padding: 4px 10px;
@@ -117,10 +135,10 @@
   .st-ok { background: var(--green-bg); color: var(--green); }
   .st-rejected { background: var(--red-bg); color: var(--red); }
   .st-review { background: var(--amber-bg); color: var(--amber); }
-  .st-error { background: #f3e4e2; color: #6e3a36; }
+  .st-error { background: var(--red-bg); color: var(--red); }
   .st-running { background: var(--blue-bg); color: var(--blue); animation: pulse 1.2s ease-in-out infinite; }
   .st-queued { background: var(--grey-bg); color: var(--grey); }
-  .st-dismissed { background: #f3f1ed; color: #8a847c; }
+  .st-dismissed { background: var(--grey-bg); color: var(--faint); }
   @keyframes pulse { 50% { opacity: 0.55; } }
   .badge {
     display: inline-block;
@@ -131,14 +149,16 @@
     color: var(--quiet);
     font-size: 13px;
   }
-  .aid { color: #8a847c; font-size: 13px; }
+  .aid { color: var(--faint); font-family: var(--mono); font-size: 13px; }
   .tabs { display: flex; gap: 6px; margin-top: 12px; }
-  .tabs button.on { background: #221e1a; color: white; }
+  .tabs button.on { background: #ededed; color: #0d0d0f; border-color: #ededed; }
+  .tabs button.on:hover { background: #d4d4d4; border-color: #d4d4d4; }
   pre, textarea.mono {
-    font: 14px/1.4 Consolas, "Courier New", monospace;
+    font: 14px/1.4 var(--mono);
     white-space: pre-wrap;
     word-break: break-word;
-    background: #f7f4ee;
+    color: var(--ink);
+    background: var(--card-2);
     border-radius: 8px;
     padding: 10px;
   }
@@ -151,7 +171,7 @@
     width: min(480px, 100%);
     background: var(--card);
     border-left: 1px solid var(--line);
-    box-shadow: -12px 0 32px rgba(28, 25, 21, 0.12);
+    box-shadow: none;
     padding: 18px 18px 48px;
     overflow: auto;
     transform: translateX(100%);
@@ -161,12 +181,12 @@
   #detail.open { transform: translateX(0); }
   #detail h2 { font-size: 22px; }
   figure { margin: 8px 0; }
-  figure img { max-width: 100%; border-radius: 8px; cursor: zoom-in; }
+  figure img { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: zoom-in; }
   figure.large {
     position: fixed;
     inset: 0;
     margin: 0;
-    background: rgba(28, 25, 21, 0.78);
+    background: rgba(13, 13, 15, 0.85);
     display: flex;
     align-items: center;
     justify-content: center;
