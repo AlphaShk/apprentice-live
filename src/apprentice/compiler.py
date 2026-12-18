@@ -235,6 +235,11 @@ def _step(number: int, step: dict[str, Any], inputs: dict[str, dict[str, Any]]) 
         return ["%spress %s" % (head, label),
                 "Invoke-UiButton $app %s -Label %s" % (sel, ps_string(label))]
 
+    if kind == "tab":
+        sel = _selector(_target(step, number))
+        return ["%stab %s" % (head, label),
+                "Select-UiTab $app %s -Label %s" % (sel, ps_string(label))]
+
     if kind == "key":
         key = step.get("key")
         if not key:

@@ -954,6 +954,63 @@ function Invoke-UiButton {
     Write-UiLog ('pressed {0} ({1}{2})' -f $Label, $shownId, $shownName)
 }
 
+function Test-UiTabSelected {
+    param($App, $Element, [string]$Name)
+    $pattern = $null
+    try {
+        $ok = $Element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)
+        if ($ok -and $null -ne $pattern -and $pattern.Current.IsSelected) { return $true }
+    } catch {}
+    # Some clients misread a tab's selection. Only the selected tab's page is on screen, and a
+    # WinForms page is a Pane named like its tab.
+    if (-not $Name) { return $false }
+    $page = Find-UiControl $App -Name $Name -Type 'Pane' -TimeoutMs 0 -Optional
+    if ($null -eq $page) { return $false }
+    try { return (-not [bool]$page.Current.IsOffscreen) } catch { return $false }
+}
+
+function Select-UiTab {
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]$App,
+        [string]$Id,
+        [string]$Name,
+        [string]$Type = 'TabItem',
+        [int]$Index = 1,
+        [string]$Label
+    )
+    Assert-UiNoSurprise $App
+    if (-not $Label) { $Label = $Name }
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        $element = Find-UiControl $App -Id $Id -Name $Name -Type $Type -Index $Index
+        $tabName = ''
+        try { $tabName = [string]$element.Current.Name } catch { $tabName = [string]$Name }
+        if (Test-UiTabSelected $App $element $tabName) {
+            Write-UiLog ('tab {0}' -f $Label)
+            return
+        }
+        if (-not [ApprenticeNative]::IsForeground([IntPtr]$App.Handle)) {
+            [ApprenticeNative]::Activate([IntPtr]$App.Handle)
+        }
+        # A click like a person's, not SelectionItemPattern.Select: the program listens for
+        # the click to change pages.
+        $rect = $element.Current.BoundingRectangle
+        if ($rect.IsEmpty -or $rect.Width -le 0 -or $rect.Height -le 0) {
+            Stop-UiRun 'error' ("The tab '{0}' is not on the screen, so it could not be clicked." -f $Label)
+        }
+        [ApprenticeNative]::Click([int]($rect.X + ($rect.Width / 2)), [int]($rect.Y + ($rect.Height / 2)))
+        $deadline = (Get-Date).AddMilliseconds(1500)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 100
+            $again = Find-UiControl $App -Id $Id -Name $Name -Type $Type -Index $Index -TimeoutMs 300 -Optional
+            if ($null -ne $again -and (Test-UiTabSelected $App $again $tabName)) {
+                Write-UiLog ('tab {0}' -f $Label)
+                return
+            }
+        }
+    }
+    Stop-UiRun 'error' ("The tab '{0}' was clicked but did not open. The screen may have changed since it was taught." -f $Label)
+}
+
 function Find-UiPopupMenu($App) {
     $condition = New-UiPropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty) ([int]$App.Id)
     $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(

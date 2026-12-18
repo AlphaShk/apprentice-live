@@ -16,7 +16,7 @@ import time
 from io import StringIO
 from pathlib import Path
 
-from apprentice import compiler, llm, research, transforms, understand
+from apprentice import apps, compiler, llm, research, transforms, understand
 from apprentice.config import Settings
 from apprentice.guestlink import GuestError, GuestLink
 from apprentice.store import Store, utc_now
@@ -49,7 +49,7 @@ WORKER_NOT_BACK = (
 EXE_UNDER_DIST = (
     "The application exe must be under guest/dist, which is what the worker bundle ships."
 )
-DEMO_APP = {"exe": "dist\\FibuEingang.exe", "process": "FibuEingang"}
+DEMO_APP = {"exe": apps.APPS[apps.DEFAULT]["exe"], "process": apps.APPS[apps.DEFAULT]["process"]}
 RESEARCH_TIMEOUT = 180
 TITLE_LIMIT = 80
 DESCRIPTION_LIMIT = 400
@@ -439,7 +439,8 @@ class Apprentice:
                 return f"{waiting} records wait in the queue to be entered."
         return ""
 
-    async def launch_app(self, reset: bool) -> dict:
+    async def launch_app(self, reset: bool, app: object = None) -> dict:
+        row = _named_app(app)
         sentence = self.screen_user()
         if sentence:
             raise ServiceError(
@@ -448,7 +449,7 @@ class Apprentice:
                 f"{sentence} The application was not started or reset; "
                 "try again when the screen is free.",
             )
-        return await self.link.call("launch_app", {"reset": bool(reset)})
+        return await self.link.call("launch_app", apps.launch(row, reset))
 
     async def teach_start(
         self,
@@ -471,13 +472,9 @@ class Apprentice:
             raise ServiceError(503, NOT_CONNECTED)
         if example is not None and not isinstance(example, dict):
             raise ServiceError(400, EXAMPLE_OBJECT)
-        checked = _checked_app(app)
+        checked = _checked_app(_named_app(app) if isinstance(app, str) else app)
         # The session is stored only after both commands succeed.
-        await self.link.call(
-            "launch_app",
-            {"exe": checked["exe"], "process": checked["process"], "reset": False},
-            timeout=30,
-        )
+        await self.link.call("launch_app", apps.launch(checked, False), timeout=30)
         await self.link.call(
             "record_start",
             {"process": checked["process"], "max_seconds": 900},
@@ -814,11 +811,12 @@ class Apprentice:
     async def _research_run(self, name: str, probes: list[dict]) -> None:
         progress = self.research if isinstance(self.research, dict) else {}
         batch = "research-" + secrets.token_hex(4)
+        app = _skill_app(self._read_spec(name))
         try:
             for probe in probes:
                 progress["now"] = str(probe.get("why") or "")
                 if probe.get("reset"):
-                    await self.link.call("launch_app", {"reset": True}, timeout=30)
+                    await self.link.call("launch_app", apps.launch(app, True), timeout=30)
                 job = self.submit(name, probe["record"], batch=batch)
                 job = await self.wait(job["id"], self.research_timeout)
                 status = job.get("status")
@@ -851,11 +849,11 @@ class Apprentice:
                 progress["done"] += 1
                 if status in ("needs_review", "error"):
                     self._close_probe(job)
-                    await self._quiet_reset()
+                    await self._quiet_reset(app)
         except Exception as exc:
             progress["error"] = f"{type(exc).__name__}: {exc}"
         finally:
-            await self._quiet_reset()
+            await self._quiet_reset(app)
             progress["running"] = False
             progress["now"] = ""
 
@@ -867,9 +865,9 @@ class Apprentice:
             except ServiceError:
                 pass
 
-    async def _quiet_reset(self) -> None:
+    async def _quiet_reset(self, app: dict) -> None:
         try:
-            await self.link.call("launch_app", {"reset": True}, timeout=30)
+            await self.link.call("launch_app", apps.launch(app, True), timeout=30)
         except Exception:
             pass
 
@@ -979,7 +977,9 @@ class Apprentice:
 
     # --- what is on the screen ----------------------------------------------------------
 
-    async def screen(self, process: str = DEMO_APP["process"]) -> dict:
+    async def screen(self, process: str = DEMO_APP["process"], app: object = None) -> dict:
+        if app not in (None, ""):
+            process = _named_app(app)["process"]
         if isinstance(self.teach, dict) and self.teach.get("name"):
             raise ServiceError(
                 409,
@@ -1116,6 +1116,21 @@ def _parse_reply(reply: object) -> tuple[dict, str]:
     if not isinstance(result, dict):
         raise ValueError("The script result was not a JSON object.")
     return result, str(reply.get("screenshot_blob") or "")
+
+
+def _named_app(name: object) -> dict:
+    try:
+        return apps.get(name)
+    except apps.UnknownApp as exc:
+        raise ServiceError(400, str(exc)) from None
+
+
+def _skill_app(spec: dict | None) -> dict:
+    """The application a skill was taught on; the demo application if the skill names none."""
+    app = (spec or {}).get("app") if isinstance(spec, dict) else None
+    if not isinstance(app, dict) or not str(app.get("process") or "").strip():
+        return dict(DEMO_APP)
+    return app
 
 
 def _checked_app(app: object) -> dict:

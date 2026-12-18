@@ -7,12 +7,14 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from dataclasses import replace
 from pathlib import Path
 
+from apprentice import apps
 from apprentice.api import create_app
 from apprentice.config import guest_token, load_settings, repo_root
 
@@ -52,14 +54,16 @@ def main(argv: list[str] | None = None) -> None:
     lab_sub = lab.add_subparsers(dest="lab_command", required=True)
     lab_open = lab_sub.add_parser("open", help="start the application")
     lab_open.add_argument("--reset", action="store_true", help="empty its data first")
-    lab_sub.add_parser("look", help="the controls on screen now")
-    lab_sub.add_parser("shot", help="a screenshot, saved under var/lab/")
+    _app_switch(lab_open)
+    _app_switch(lab_sub.add_parser("look", help="the controls on screen now"))
+    _app_switch(lab_sub.add_parser("shot", help="a screenshot, saved under var/lab/"), "bring it to the front first")
     watch = lab_sub.add_parser("watch", help="record a demonstration and learn it")
     watch_sub = watch.add_subparsers(dest="watch_command", required=True)
     watch_start = watch_sub.add_parser("start")
     watch_start.add_argument("name")
     watch_start.add_argument("--example", default=None)
     watch_start.add_argument("--title", default="")
+    _app_switch(watch_start)
     watch_sub.add_parser("stop")
     watch_sub.add_parser("cancel")
     person = lab_sub.add_parser("person", help="rehearsal: a scripted person keys in the example")
@@ -139,7 +143,8 @@ def serve(port: int | None = None) -> None:
 
 
 def build() -> int:
-    """Compile guest/legacy_app and guest/recorder. A folder without a project is skipped."""
+    """Compile guest/legacy_app and guest/recorder, and publish demo_apps/ACME2003 into
+    guest/dist. A folder without a project is skipped."""
     if shutil.which("dotnet") is None:
         print(
             "The dotnet SDK is not installed. macOS: brew install dotnet. "
@@ -164,8 +169,36 @@ def build() -> int:
             sys.stderr.write(result.stderr or "")
             return 1
     dist = guest / "dist"
+    if publish_acme(repo_root() / ACME_PROJECT, dist) != 0:
+        return 1
     names = sorted(item.name for item in dist.glob("*.exe")) if dist.is_dir() else []
     print("built: " + " ".join(names))
+    return 0
+
+
+ACME_PROJECT = Path("demo_apps") / "ACME2003" / "src"
+
+
+def publish_acme(project: Path, dist: Path) -> int:
+    """The second demo application as one self-contained exe for Windows on Arm, as its
+    publish.ps1 builds it; EnableWindowsTargeting lets the SDK on macOS build it too."""
+    csproj = sorted(project.glob("*.csproj")) if project.is_dir() else []
+    if not csproj:
+        print("demo_apps/ACME2003: no project, skipped.")
+        return 0
+    with tempfile.TemporaryDirectory() as out:
+        result = subprocess.run(
+            ["dotnet", "publish", str(csproj[0]), "-c", "Release", "-r", "win-arm64",
+             "-p:EnableWindowsTargeting=true", "-o", out, "-nologo", "-v", "q"],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            sys.stderr.write(result.stdout or "")
+            sys.stderr.write(result.stderr or "")
+            return 1
+        dist.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(out) / "AcmeBM2003.exe", dist / "AcmeBM2003.exe")
     return 0
 
 
@@ -537,9 +570,9 @@ def connect(skill: str) -> int:
 def lab_command(args) -> int:
     command = args.lab_command
     handlers = {
-        "open": lambda: _lab_open(args.reset),
-        "look": _lab_look,
-        "shot": _lab_shot,
+        "open": lambda: _lab_open(args.reset, args.app),
+        "look": lambda: _lab_look(args.app),
+        "shot": lambda: _lab_shot(args.app),
         "watch": lambda: _lab_watch(args),
         "person": lambda: _lab_person(args.style),
         "try": lambda: _lab_try(args),
@@ -551,13 +584,28 @@ def lab_command(args) -> int:
     return _guarded(handlers[command])
 
 
-def _lab_open(reset: bool) -> None:
-    _api("POST", "/api/app/launch", {"reset": bool(reset)}, timeout=60)
+def _app_switch(parser, what: str = "") -> None:
+    names = ", ".join(apps.APPS)
+    parser.add_argument(
+        "--app", choices=list(apps.APPS), default=None,
+        help=f"which application ({names}; default {apps.DEFAULT})" + (f"; {what}" if what else ""),
+    )
+
+
+def _launch(reset: bool, app: str | None) -> None:
+    payload: dict = {"reset": bool(reset)}
+    if app:
+        payload["app"] = app
+    _api("POST", "/api/app/launch", payload, timeout=60)
+
+
+def _lab_open(reset: bool, app: str | None = None) -> None:
+    _launch(reset, app)
     print("The application is open" + (", with its data emptied." if reset else "."))
 
 
-def _lab_look() -> None:
-    screen = _api("GET", "/api/lab/screen", timeout=60)
+def _lab_look(app: str | None = None) -> None:
+    screen = _api("GET", "/api/lab/screen" + (f"?app={app}" if app else ""), timeout=60)
     for window in screen.get("windows") or []:
         print(f"Window: {window.get('title') or window.get('key')}" + (" (main)" if window.get("main") else ""))
         for control in window.get("controls") or []:
@@ -572,7 +620,9 @@ def _lab_look() -> None:
             print(line)
 
 
-def _lab_shot() -> None:
+def _lab_shot(app: str | None = None) -> None:
+    if app:
+        _launch(False, app)
     settings = load_settings()
     blob = str(_api("POST", "/api/lab/screenshot", timeout=60).get("blob") or "")
     request = urllib.request.Request(f"http://127.0.0.1:{settings.port}/api/blobs/{blob}")
@@ -599,7 +649,10 @@ def _lab_watch(args) -> None:
         example = None
         if args.example:
             example = json.loads(Path(args.example).read_text(encoding="utf-8-sig"))
-        _api("POST", "/api/teach/start", {"name": args.name, "example": example, "title": args.title}, timeout=90)
+        payload = {"name": args.name, "example": example, "title": args.title}
+        if args.app:
+            payload["app"] = args.app
+        _api("POST", "/api/teach/start", payload, timeout=90)
         print(f"Watching '{args.name}'. Do the task in the application, then: apprentice lab watch stop")
         return
     if args.watch_command == "cancel":
@@ -676,6 +729,7 @@ def _lab_try(args) -> None:
     if not isinstance(example, dict):
         print("The skill has no example record to vary. Teach it with one.", file=sys.stderr)
         raise _Stop()
+    app = apps.name_for((spec.get("app") or {}).get("process"))
     record = dict(example)
     if args.set or args.without:
         checks = {f.get("name") for f in spec.get("inputs") or [] if isinstance(f, dict) and f.get("role") == "check"}
@@ -689,7 +743,7 @@ def _lab_try(args) -> None:
     for field in args.without:
         record.pop(field, None)
     if args.reset:
-        _api("POST", "/api/app/launch", {"reset": True}, timeout=60)
+        _launch(True, app)
     job = _api("POST", f"/api/skills/{args.skill}/run?wait=true&timeout=120", record, timeout=150)
     print(json.dumps(summarize(job), ensure_ascii=False, indent=2))
     status = job.get("status")
@@ -698,7 +752,7 @@ def _lab_try(args) -> None:
         _api("POST", f"/api/jobs/{job['id']}/dismiss", {})
         print(f"Record {job['id']} was dismissed (use --keep to leave it open).")
         if status == "error" or data.get("blocked"):
-            _api("POST", "/api/app/launch", {"reset": True}, timeout=60)
+            _launch(True, app)
             print("The application was reset.")
 
 

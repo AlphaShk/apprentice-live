@@ -38,7 +38,41 @@ def test_build_skips_a_folder_without_a_project(monkeypatch, capsys, tmp_path):
     assert caught.value.code == 0
     out = capsys.readouterr().out
     assert "guest/recorder: no project yet, skipped." in out
+    assert "demo_apps/ACME2003: no project, skipped." in out
     assert "built:" in out
+
+
+def test_build_publishes_the_second_application_into_dist(monkeypatch, capsys, tmp_path):
+    (tmp_path / "guest" / "dist").mkdir(parents=True)
+    (tmp_path / "demo_apps" / "ACME2003" / "src").mkdir(parents=True)
+    (tmp_path / "demo_apps" / "ACME2003" / "src" / "AcmeBM2003.csproj").write_text("<Project />")
+    monkeypatch.setattr("apprentice.cli.repo_root", lambda: tmp_path)
+    monkeypatch.setattr(shutil, "which", lambda name: "dotnet")
+    commands = []
+
+    def _run(cmd, **kwargs):
+        commands.append(cmd)
+        if "publish" in cmd:
+            out = Path(cmd[cmd.index("-o") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "AcmeBM2003.exe").write_bytes(b"MZ")
+
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr(subprocess, "run", _run)
+    with pytest.raises(SystemExit) as caught:
+        main(["build"])
+    assert caught.value.code == 0
+    publish = next(cmd for cmd in commands if "publish" in cmd)
+    assert publish[publish.index("-r") + 1] == "win-arm64"
+    assert "-p:EnableWindowsTargeting=true" in publish
+    assert (tmp_path / "guest" / "dist" / "AcmeBM2003.exe").read_bytes() == b"MZ"
+    assert "AcmeBM2003.exe" in capsys.readouterr().out
 
 
 def test_build_without_dotnet_prints_the_install_sentence(monkeypatch, capsys):

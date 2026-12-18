@@ -55,6 +55,8 @@ class FakeGuest:
         self.counter = 0
         self.fail_script: str | None = None
         self.seen_types: list[str] = []
+        self.launches: list[dict] = []
+        self.inspected: list[str] = []
         self.boot_id = "boot-1"
         self._boot_serial = 1
         self.recording = False
@@ -174,6 +176,7 @@ class FakeGuest:
             self.scripts[str(args.get("path") or "")] = str(args.get("content") or "")
             return True, {"ok": True}, None
         if kind == "launch_app":
+            self.launches.append(dict(args))
             if args.get("reset"):
                 self.reset_app()
             return True, {"ok": True, "reset": bool(args.get("reset"))}, None
@@ -195,6 +198,7 @@ class FakeGuest:
                 timer.start()
             return True, {"updated": True, "bytes": 0}, None
         if kind == "inspect":
+            self.inspected.append(str(args.get("process") or ""))
             snapshot = json.loads(_DEFAULT_TRACE.read_text(encoding="utf-8"))["initial"]
             name = f"inspect-{command['id']}.json"
             self._upload(name, json.dumps(snapshot).encode("utf-8"))

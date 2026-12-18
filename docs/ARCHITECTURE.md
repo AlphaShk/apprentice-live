@@ -28,6 +28,9 @@ guest operations need a Windows password and a PIN-only account has none. `VMX_P
 
 The worker accepts a fixed set of commands: `ping`, `put_file`, `launch_app`, `close_app`,
 `inspect`, `record_start`, `record_stop`, `run_script`, `screenshot`, `update`, `shutdown`.
+`launch_app` takes `{exe, process, reset, args}`: `exe` under `guest\` (default
+`dist\FibuEingang.exe`), `args` a list of `/switch` arguments; without `args` a reset starts
+FibuEingang with `/reset` as before. The host fills them from `apprentice/apps.py`.
 `put_file` cannot write outside `C:\apprentice`, and `run_script` runs only files under it.
 Together these two run whatever script the host sends: that is how a learned `run.ps1`
 gets executed, and `apprentice guest exec` (development only; like every command it waits its
@@ -118,8 +121,11 @@ demonstration; such entries are stored under `proposed_by_model`.
 }
 ```
 
-Step kinds: `press`, `type`, `select`, `check`, `expect`, `key`, `menu`, `dialog`.
-Tab between fields is not a step (the next `type` focuses its own control). The exception is
+Step kinds: `press`, `type`, `select`, `check`, `expect`, `key`, `menu`, `dialog`, `tab`.
+A `tab` step is a click on a tab page's tab (`{"do": "tab", "target": {"name": "Billing",
+"control_type": "TabItem"}}`): the fields of a page exist on screen only while it is selected,
+so replay clicks the tab and confirms it is selected before the next field.
+Pressing Tab between fields is not a step (the next `type` focuses its own control). The exception is
 the Tab or click with which the person left a field just before the application filled in
 another one that is cross-checked: many programs compute on leaving, so that leave is
 replayed as a `key` step in front of the `expect`.

@@ -303,6 +303,22 @@ def test_without_success_waits_quiet():
     assert not any("$before" in l for l in b)
 
 
+def test_tab_is_selected_by_name_like_a_person():
+    spec = book_invoice()
+    spec["steps"] = [{"do": "tab", "label": "Billing", "target": {
+        "key": "main/TabItem:Billing", "automation_id": "", "name": "Billing", "control_type": "TabItem", "index": 1}}]
+    b = body(spec)
+    assert "# 1. tab Billing" in b
+    assert "Select-UiTab $app -Name 'Billing' -Type TabItem -Label 'Billing'" in b
+
+
+def test_tab_without_a_control_fails():
+    spec = book_invoice()
+    spec["steps"] = [{"do": "tab", "label": "Billing"}]
+    with pytest.raises(ValueError):
+        compile_(spec)
+
+
 # --- selectors and quoting ---------------------------------------------------------------
 
 def test_selector_by_name_and_index():

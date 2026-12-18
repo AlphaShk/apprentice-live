@@ -183,23 +183,57 @@ function Invoke-WorkerPutFile($CommandArgs) {
     return @{}
 }
 
+function Get-LaunchArgs($CommandArgs, [bool]$Reset) {
+    # A host that sends no list starts FibuEingang the way it always did.
+    $given = Get-GuestArg $CommandArgs 'args'
+    if ($null -eq $given) {
+        if ($Reset) { return , @('/reset') }
+        return , @()
+    }
+    $list = @()
+    foreach ($one in @($given)) {
+        $text = [string]$one
+        if ($text -notmatch '^/[A-Za-z0-9:_-]+$') { throw ("Refused start argument '{0}'." -f $text) }
+        $list += $text
+    }
+    return , $list
+}
+
+function Start-AppProcess([string]$Exe, [string[]]$Arguments) {
+    # Start-Process refuses an empty -ArgumentList.
+    if ($Arguments.Count -gt 0) {
+        Start-Process -FilePath $Exe -ArgumentList $Arguments | Out-Null
+    } else {
+        Start-Process -FilePath $Exe | Out-Null
+    }
+}
+
 function Invoke-WorkerLaunch($CommandArgs) {
-    $name = 'FibuEingang'
-    $exe = Join-Path $script:Root 'guest\dist\FibuEingang.exe'
-    if (Get-GuestFlag $CommandArgs 'reset') {
+    $name = [string](Get-GuestArg $CommandArgs 'process')
+    if ([string]::IsNullOrWhiteSpace($name)) { $name = 'FibuEingang' }
+    $relative = [string](Get-GuestArg $CommandArgs 'exe')
+    if ([string]::IsNullOrWhiteSpace($relative)) { $relative = 'dist\FibuEingang.exe' }
+    $exe = Resolve-GuestPath ('guest\' + $relative)
+    if (-not (Test-Path -LiteralPath $exe)) {
+        throw ("The application file '{0}' is not on Windows. Run make build and make guest-update." -f $relative)
+    }
+    $reset = Get-GuestFlag $CommandArgs 'reset'
+    $startArgs = Get-LaunchArgs $CommandArgs $reset
+    if ($reset) {
         Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 400
-        Start-Process -FilePath $exe -ArgumentList '/reset' | Out-Null
+        Start-AppProcess $exe $startArgs
     } else {
         $running = Get-AppWithWindow $name
         if ($null -ne $running) {
             [ApprenticeNative]::Activate([IntPtr]$running.MainWindowHandle)
         } else {
-            Start-Process -FilePath $exe | Out-Null
+            Start-AppProcess $exe $startArgs
         }
     }
-    $proc = Wait-AppWindow $name 15000
-    if ($null -eq $proc) { throw "App 'FibuEingang' did not show a window." }
+    # A slow start with an MDI main window takes a few seconds before it shows.
+    $proc = Wait-AppWindow $name 20000
+    if ($null -eq $proc) { throw ("App '{0}' did not show a window." -f $name) }
     [ApprenticeNative]::Activate([IntPtr]$proc.MainWindowHandle)
     $proc.Refresh()
     return [pscustomobject]@{
@@ -372,7 +406,7 @@ function Invoke-WorkerInspect($CommandArgs, [string]$CommandId) {
 }
 
 function Invoke-WorkerUpdate {
-    Get-Process -Name 'FibuEingang', 'ApprenticeRecorder' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name 'FibuEingang', 'AcmeBM2003', 'ApprenticeRecorder' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 600
     $zip = Join-Path $script:Root 'bundle.zip'
     $client = New-GuestClient

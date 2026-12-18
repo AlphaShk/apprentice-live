@@ -401,7 +401,7 @@ def create_app(
     async def launch_app(request: Request):
         payload = _object_body(await request.body())
         reset = bool(payload.get("reset"))
-        return await request.app.state.core.launch_app(reset)
+        return await request.app.state.core.launch_app(reset, payload.get("app"))
 
     @app.post("/api/teach/start")
     async def teach_start(request: Request):
@@ -462,7 +462,7 @@ def create_app(
 
     @app.get("/api/lab/screen")
     async def lab_screen(request: Request) -> dict:
-        return await request.app.state.core.screen()
+        return await request.app.state.core.screen(app=request.query_params.get("app"))
 
     @app.post("/api/lab/screenshot")
     async def lab_screenshot(request: Request) -> dict:
