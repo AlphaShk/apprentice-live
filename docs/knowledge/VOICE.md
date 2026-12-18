@@ -17,7 +17,7 @@ Two uses, both for records that need a person:
 - An **expert** (an accountant, an approver) is not called. They join a room when the join
   page asks them to, to clear up what the service could not decide.
 - A **submitter** (whoever has the invoice) joins a room to supply a missing value, or one
-  the application refused. They can also show a paper invoice to the camera (stretch, E7).
+  the application refused.
 
 Calls are in English, and Percept-1 speaks English only. The application's own words stay
 unchanged, and the English rendering is used only for speaking. A relayed decision always
@@ -153,10 +153,8 @@ agents; `data/demo_short.csv`; the person on a PC browser):
 
 ## Reading a paper invoice
 
-Issue #29, a stretch. The person holds the invoice to the camera. The agent reads the
-fields one by one, speaks each value back and waits for a yes. IBAN and amounts are
-confirmed group by group. Then `check`, then `run`. Nothing the camera read is sent
-without that yes.
+Removed from scope on 18 December (#29, closed as not planned). No call reads anything from
+the camera; every value comes from what the person says and confirms.
 
 ## Demo
 
@@ -168,14 +166,13 @@ On a freshly reset application, with `data/demo_short.csv`:
   taught as "14 Tage netto", and W101. "Always" is not offered for W101: it is an approval.
 - The submitter clears the date, and the E012 IBAN as `refused_fixable`.
 - A second NET14 invoice then books with no call.
-- Last, if E7 is done: a paper invoice is shown to the camera, read, confirmed and booked.
 
 ## Fallbacks and cut order
 
 If there is no Percept-1, the review page does everything as before.
 
-Cut first the paper invoice, then the batching, then the submitter. One expert conversation
-about one case is the minimum.
+Cut first the batching, then the submitter. One expert conversation about one case is the
+minimum.
 
 ## Issues of area E
 
@@ -189,7 +186,7 @@ In order, as on the board:
 6. E4 (#26) is rooms and the join page, gated on #18.
 7. E5 (#27) is the two agents, `voice/agent/agents.py` and `voice/agent/tools.py`.
 8. E6 (#28) is the end to end run on the VM laptop (needs-vm).
-9. E7 (#29) is the stretch: a paper invoice read from the camera.
+9. E7 (#29), a paper invoice read from the camera, was removed from scope on 18 December.
 
 Live parts (E4 on) start after cut line 1. E2 and E3 can start now.
 
@@ -224,8 +221,8 @@ Tried on 18 December with `voice/agent/spike.py` and a phone:
   faithful (amount and limit kept), it said that it was a translation, and it named the two
   options. Rendering in the call works; the gateway's `text_en` is still worth having for
   the read-back.
-- **d. A paper invoice.** Not tried: no invoice was at hand. E7 (#29) has to try reading
-  from the camera first, before anything is built on it.
+- **d. A paper invoice.** Not tried: no invoice was at hand. Reading from the camera was
+  then removed from scope (#29).
 - **e. A shared screen.** Not tried.
 - **f. Questions for Mazed** (credit per minute, sessions at once, SIP callers, video to the
   person): not asked yet. Until they are answered, keep one room at a time and keep calls
