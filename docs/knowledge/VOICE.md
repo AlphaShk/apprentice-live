@@ -116,7 +116,7 @@ about one case is the minimum.
 In order, as on the board:
 
 1. E0 (#19, done) writes the area down: ownership, this file, and the Voice gateway section.
-2. E0b (#23, this) brings those docs in line with Percept-1.
+2. E0b (#23, done) brings those docs in line with Percept-1.
 3. E1 (#18) is the spike. Its sections in this file are "Mazed facts" and "Spike".
 4. E2 (#24) is the case logic, `src/apprentice/voice/cases.py`, with no dependencies.
 5. E3 (#25) is the gateway, `gateway.py` and `backend.py`, tested against a fake service.
@@ -129,8 +129,64 @@ Live parts (E4 on) start after cut line 1. E2 and E3 can start now.
 
 ## Mazed facts
 
-Filled in by issue #18.
+From the Percept-1 page (percept.mazed.ai, one page):
+
+- Percept-1 is a full-duplex speech-to-speech model that also sees the person's camera or
+  screen share. It runs only inside a LiveKit room, through the Python plugin
+  `livekit-plugins-mazed` 0.1.0 (a wheel from that page; Python 3.10 or later,
+  `livekit-agents` 1.8 or later). The spike installed `livekit-agents` 1.9.5.
+- The model is `mazed.realtime.RealtimeModel(voice=...)` in an `AgentSession`. Tools are
+  `@function_tool` functions in our own process: a tool has 55 seconds, and a result is cut
+  at about 14 KB. There is no MCP.
+- Requests carry `Authorization: Bearer <MAZED_API_KEY>`. `GET /v1/health` answers
+  `{"ok": true, "model": "percept-1"}`; it refuses Python's default user agent, so the spike
+  sends its own.
+- English only. It cannot dial out (inbound phone calls through LiveKit SIP are a beta). It
+  sends no images or video back. There are no webhooks. Sessions at once are limited per
+  key. The team key has 50 dollars of credit.
+
+Tried on 18 December with `voice/agent/spike.py` and a phone:
+
+- **a. Joining.** The link from `join_link.py` opens LiveKit's hosted Meet page
+  (`meet.livekit.io/custom`) with a room token. The token names the agent in its room
+  configuration, so LiveKit sends `apprentice-spike` into the room by itself; no dispatch
+  call is needed. The worker registers with LiveKit Cloud in a few seconds. From opening the
+  link to the greeting took 5 to 15 seconds.
+- **b. Waiting.** `wait_and_answer` for 10, 30 and 50 seconds each came back and the agent
+  said the result. So a gateway answer within 40 seconds is safe inside the 55-second limit.
+- **c. The application's words.** Given the German W101 message, the agent's English was
+  faithful (amount and limit kept), it said that it was a translation, and it named the two
+  options. Rendering in the call works; the gateway's `text_en` is still worth having for
+  the read-back.
+- **d. A paper invoice.** Not tried: no invoice was at hand. E7 (#29) has to try reading
+  from the camera first, before anything is built on it.
+- **e. A shared screen.** Not tried.
+- **f. Questions for Mazed** (credit per minute, sessions at once, SIP callers, video to the
+  person): not asked yet. Until they are answered, keep one room at a time and keep calls
+  short.
+
+The QR code of a join link is large: the token makes the link several hundred characters
+long, and its code is about 87 columns by 44 lines in a terminal even with the lowest error
+correction. The join page (#26) shows the code as an image instead.
 
 ## Spike
 
-Filled in by issue #18.
+`voice/agent/` is its own uv project (`package = false`); its `.venv` is git-ignored. The
+scripts read the root `.env`: `MAZED_API_KEY`, `MAZED_API_URL`, `LIVEKIT_URL`,
+`LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. No value is printed or stored.
+
+```bash
+uv sync --project voice/agent
+uv run --project voice/agent python voice/agent/spike.py check   # Mazed health, LiveKit settings present
+uv run --project voice/agent python voice/agent/spike.py dev     # wait for "registered worker"
+uv run --project voice/agent python voice/agent/join_link.py     # second terminal: a link and its QR code
+uv run --project voice/agent pytest voice/agent                  # the link tests, no network
+```
+
+Each `join_link.py` run makes a fresh room `apprentice-spike-<6 hex>` and a token valid for
+15 minutes. Run only one `spike.py dev` at a time: workers with the same agent name share
+the rooms. The agent offers three tests: waiting (`wait_and_answer`), the W101 message
+(`application_message`) and reading an invoice (`record_reading`, one call per field). Every
+tool call and every speech and transcription event is printed in the `dev` terminal. Stop
+the agent with Ctrl+C; a room left open uses credit. `dev` prints that it is deprecated in
+favour of `lk agent dev`; it still works.
