@@ -12,6 +12,7 @@ dependencies = [
 
 [project.scripts]
 apprentice = "apprentice.cli:main"
+apprentice-voice = "apprentice.voice.gateway:main"   # area E: the voice gateway on 127.0.0.1
 
 [dependency-groups]
 dev = ["pytest>=8", "httpx>=0.27"]
