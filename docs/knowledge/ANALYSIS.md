@@ -435,12 +435,29 @@ thread so the service loop does not block.
   and whose canonical code is not already in the map. A `text`-only select field is first
   turned into an identity map of its options. Added codes go into `proposed_by_model`, and
   a note says how many were proposed. **Never overrides a demonstrated pair.**
-  **Known breach, open:** these proposed codes are used by the script at once
-  (AGENTS.md, PLAN.md point 5);
+  Built as "proposals wait for a person" (AGENTS.md, PLAN.md point 5):
+  `proposed_by_model` is a table `{code: exact option}` on the map op, **outside** `map`, so
+  `prepare` never uses it; a record with such a code goes to the review queue, where a person
+  confirms it (the service then adds it to `map` and lists it under `taught_by_person`);
 - `rename_to` only when `names_from_screen`, matching `^[a-z][a-z0-9_]{1,40}$` and not
   already taken; the step's `input` is renamed with it;
 - task `title` (max 80) and `description` (max 400);
 - `understanding.summary` (max 6 bullets); `understanding.engine` = model name.
+
+Points the description above leaves open, as built:
+
+- `enrich(spec, trace, example, settings, ask=None)` returns the new contract and never
+  raises; `enrich_async` runs it in a thread (`asyncio.to_thread`). `ask(context, settings)`
+  returns `(reply text, model name)`; the default is `ask_model`, tests pass a stand-in.
+- Switched off: `APPRENTICE_LLM=off` says so in the summary bullet; no key says "No model key
+  configured". Bullets the analysis already wrote are kept and the sentence is added.
+- A code from the model is canonical before it is compared: JSON keys are always text, so a
+  number-like key (`"20.0"`) is read as the number (`20`). A code that differs from a
+  demonstrated or already proposed one only in case is the same code and is not added.
+- Title, descriptions and bullets have whitespace collapsed and are cut at their limit;
+  bullets that are not text are dropped. A field the model invents is ignored.
+- The client is the `openai` package (its own `openai.Timeout`; version 3 no longer uses
+  `httpx`), closed after each call.
 
 **Fallback**: a deep copy of the proven contract is taken first. Any exception (no JSON,
 wrong shape, timeout, no network) restores that copy, sets engine "offline matcher" and adds
@@ -528,6 +545,24 @@ exist; it belongs to another skill; it never reached the application; or `app_sa
 agent's reading goes in `meaning`. The service then rebuilds the rule with `rule_from`
 (so outcome and quote come from the record), sets the given id and meaning, and merges.
 
+
+Points the description above leaves open, as built:
+
+- `is_sandbox(spec, sandbox_apps=None)`: the service passes `settings.sandbox_apps`; without
+  it the environment variable is read. Process names compare without regard to case.
+- Probe ids are `as_demonstrated`, `sent_twice` and `<field>:<suffix>`; `why` is the plain
+  sentence that becomes the rule's `what`; `field` and `tried` are empty for the first two.
+  Lookup variations follow the order of the codes in `map`; codes only under
+  `proposed_by_model` are never tried. Numbers keep the caller's type (an int stays an int, a
+  float a float, text keeps its decimals). A date is varied only when the example is ISO.
+- `rule_from` makes no rule from `error` (the script could not operate the app: that says
+  nothing about the application).
+- `check_evidence` raises `EvidenceRefused` (a `ValueError`) whose message is the sentence
+  for the 422.
+- Tried on the real FIBU-EINGANG (Windows, not the VM), the 15 experiments for book_invoice
+  gave 9 rules: E013 (sent twice), E002, E006 (9 years ahead), E008 (zero), E007 (negative),
+  W101 asks (a hundredfold), E011, E012, E014; 25 years back, the other VAT rates and the
+  flipped check box were booked.
 ---
 
 ## 12. skill.json field reference
