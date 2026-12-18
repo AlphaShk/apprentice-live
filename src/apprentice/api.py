@@ -15,6 +15,7 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -24,6 +25,7 @@ from fastapi.responses import JSONResponse, Response
 
 from apprentice.config import Settings, guest_token
 from apprentice.guestlink import GuestError, GuestLink
+from apprentice.service import Apprentice, ServiceError
 from apprentice.store import Store, clamp_limit
 
 LOCAL_ONLY = "This service only answers the local machine and its virtual machines."
@@ -252,7 +254,16 @@ def create_app(
 ) -> FastAPI:
     """Build the HTTP app. Reading the guest token here creates it on first run."""
     token = guest_token(settings)
-    app = FastAPI()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        await app.state.core.start()
+        try:
+            yield
+        finally:
+            await app.state.core.stop()
+
+    app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.token = token
     app.state.link = link or GuestLink()
@@ -260,6 +271,11 @@ def create_app(
     app.state.pairing = Pairing()
     app.state.networks = discover_networks(settings.allow_nets, ifconfig)
     app.state.addresses = dial_addresses(app.state.networks)
+    app.state.core = Apprentice(settings, app.state.link, app.state.store)
+
+    @app.exception_handler(ServiceError)
+    async def service_failed(_request: Request, exc: ServiceError) -> JSONResponse:
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status)
 
     @app.exception_handler(GuestError)
     async def guest_failed(_request: Request, exc: GuestError) -> JSONResponse:
@@ -284,15 +300,10 @@ def create_app(
 
     @app.get("/api/state")
     def state(request: Request) -> dict:
-        worker = request.app.state.link
-        return {
-            "guest": {
-                "connected": worker.connected,
-                "info": worker.info,
-                "boot": worker.boot,
-            },
-            "addresses": request.app.state.addresses,
-        }
+        # No ping: the one link may be inside a record, and a ping would wait on it.
+        body = request.app.state.core.state()
+        body["addresses"] = request.app.state.addresses
+        return body
 
     @app.get("/api/jobs")
     def jobs(
@@ -382,6 +393,96 @@ def create_app(
             return {"output": result["output"]}
         return {"output": result}
 
+    @app.post("/api/app/launch")
+    async def launch_app(request: Request):
+        payload = _object_body(await request.body())
+        reset = bool(payload.get("reset"))
+        return await request.app.state.core.launch_app(reset)
+
+    @app.get("/api/skills")
+    def skills(request: Request) -> list:
+        return request.app.state.core.list_skills()
+
+    @app.get("/api/skills/{name}")
+    def skill(name: str, request: Request) -> dict:
+        return request.app.state.core.skill_detail(name)
+
+    @app.delete("/api/skills/{name}")
+    def delete_skill(name: str, request: Request) -> dict:
+        return request.app.state.core.delete_skill(name)
+
+    @app.put("/api/skills/{name}")
+    def reject_skill_put(name: str) -> Response:
+        return JSONResponse({"detail": "Method Not Allowed"}, status_code=405)
+
+    @app.post("/api/skills/{name}/run")
+    async def run_skill(
+        name: str,
+        request: Request,
+        wait: bool = False,
+        timeout: float = 90,
+    ):
+        record = _json_value(await request.body())
+        job = request.app.state.core.submit(name, record)
+        if wait:
+            job = await request.app.state.core.wait(job["id"], timeout)
+        return job
+
+    @app.post("/api/skills/{name}/batch")
+    async def run_batch(name: str, request: Request):
+        raw = await request.body()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ServiceError(400, f"The batch is not valid JSON: {exc}") from exc
+        content_type = request.headers.get("content-type", "")
+        if "json" in content_type.lower() or text.lstrip().startswith("["):
+            try:
+                payload = json.loads(text) if text.strip() else None
+            except json.JSONDecodeError as exc:
+                raise ServiceError(400, f"The batch is not valid JSON: {exc}") from exc
+            if not isinstance(payload, list):
+                raise ServiceError(400, "A JSON batch is an array of records.")
+            records = payload
+        else:
+            records = request.app.state.core.parse_csv(text)
+        return request.app.state.core.submit_batch(name, records)
+
+    @app.get("/api/jobs/{job_id}")
+    def job(job_id: str, request: Request) -> dict:
+        found = request.app.state.store.get(job_id)
+        if found is None:
+            raise ServiceError(404, "No such job.")
+        return found
+
+    @app.post("/api/jobs/{job_id}/retry")
+    async def retry_job(job_id: str, request: Request):
+        payload = _object_body(await request.body())
+        return request.app.state.core.retry(
+            job_id,
+            record=payload.get("record") if "record" in payload else None,
+            answer=payload.get("answer"),
+            mapping=payload.get("mapping"),
+        )
+
+    @app.post("/api/jobs/{job_id}/dismiss")
+    async def dismiss_job(job_id: str, request: Request) -> dict:
+        return request.app.state.core.dismiss(job_id)
+
+    @app.post("/api/queue/resume")
+    def resume_queue(request: Request) -> dict:
+        request.app.state.core.resume()
+        return {"ok": True}
+
+    @app.post("/api/jobs/clear")
+    def clear_jobs(request: Request) -> dict:
+        request.app.state.core.clear_jobs()
+        return {"ok": True}
+
+    @app.get("/api/samples")
+    def samples(request: Request) -> dict:
+        return request.app.state.core.samples()
+
     @app.get("/p")
     def pair(request: Request):
         if not request.app.state.pairing.take():
@@ -395,3 +496,24 @@ def create_app(
 
 def _same(given: str, expected: str) -> bool:
     return secrets.compare_digest(given, expected)
+
+
+def _json_value(raw: bytes) -> object:
+    if not raw.strip():
+        raise ServiceError(400, "A record is a JSON object of field names and values.")
+    try:
+        return json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ServiceError(400, "A record is a JSON object of field names and values.") from exc
+
+
+def _object_body(raw: bytes) -> dict:
+    if not raw.strip():
+        return {}
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ServiceError(400, "The body was not JSON.") from exc
+    if not isinstance(payload, dict):
+        raise ServiceError(400, "The body was not a JSON object.")
+    return payload

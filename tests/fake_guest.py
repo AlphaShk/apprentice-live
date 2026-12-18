@@ -1,14 +1,35 @@
-"""A worker that speaks HTTP, for tests. It never touches a real machine."""
+"""A worker that speaks HTTP, for tests. It never touches a real machine.
+
+The same object can imitate FIBU-EINGANG: one command at a time, the supplier
+table, the booking checks, and the approval question.
+"""
 
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
+from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
 
 import httpx
 import uvicorn
 from fastapi import FastAPI
+
+# Suppliers fixed in the program. 4799 is blocked; any other number is unknown.
+SUPPLIERS = {
+    "4711": ("Holzbau Maier GmbH", False),
+    "4712": ("Elektro Novak KG", False),
+    "4720": ("Papier & Druck Wien", False),
+    "4733": ("Alpen Logistik AG", False),
+    "4750": ("Bäckerei Schuster", False),
+    "4799": ("Müller Reinigung e.U.", True),
+    "5001": ("Donau IT Services GmbH", False),
+    "5002": ("Steirische Obst eGen", False),
+}
+COST_CENTRES = {"1000", "2000", "3100", "4200"}
+W101 = "W101: Betrag über Freigabegrenze (10.000,00).\r\nTrotzdem buchen?"
 
 
 class FakeGuest:
@@ -21,6 +42,14 @@ class FakeGuest:
         self._open: set[str] = set()
         self.max_out = 0
         self.last_body = b""
+        self.scripts: dict[str, str] = {}
+        self.booked: set[tuple[str, str]] = set()
+        self.counter = 0
+        self.fail_script: str | None = None
+        self.seen_types: list[str] = []
+        self.boot_id = "boot-1"
+        self._halt = threading.Event()
+        self._thread: threading.Thread | None = None
 
     def close(self) -> None:
         self.client.close()
@@ -40,6 +69,8 @@ class FakeGuest:
         command = response.json()
         self._open.add(command["id"])
         self.max_out = max(self.max_out, len(self._open))
+        if len(self._open) > 1:
+            raise RuntimeError("More than one command was in flight.")
         return command
 
     def result(
@@ -65,6 +96,67 @@ class FakeGuest:
         )
         self._open.discard(command_id)
         return response
+
+    def start(self, boot: str = "boot-1") -> None:
+        """Poll in a thread and answer the commands the queue sends."""
+        self.boot_id = boot
+        self._halt.clear()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._halt.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=5)
+            self._thread = None
+
+    def reset_app(self) -> None:
+        self.booked.clear()
+        self.counter = 0
+
+    def _loop(self) -> None:
+        while not self._halt.is_set():
+            try:
+                command = self.poll(wait=1, boot=self.boot_id)
+            except RuntimeError:
+                raise
+            except Exception:
+                if self._halt.is_set():
+                    return
+                time.sleep(0.05)
+                continue
+            if command is None:
+                continue
+            try:
+                ok, payload, error = self._dispatch(command)
+            except Exception as exc:
+                ok, payload, error = False, None, str(exc)
+            if ok:
+                self.result(command["id"], ok=True, result=payload)
+            else:
+                self.result(command["id"], ok=False, error=error or "guest command failed")
+
+    def _dispatch(self, command: dict) -> tuple[bool, dict | None, str | None]:
+        kind = command.get("type")
+        self.seen_types.append(str(kind))
+        args = command.get("args") or {}
+        if kind == "ping":
+            return True, {}, None
+        if kind == "put_file":
+            self.scripts[str(args.get("path") or "")] = str(args.get("content") or "")
+            return True, {"ok": True}, None
+        if kind == "launch_app":
+            if args.get("reset"):
+                self.reset_app()
+            return True, {"ok": True, "reset": bool(args.get("reset"))}, None
+        if kind == "run_script":
+            if self.fail_script:
+                message = self.fail_script
+                self.fail_script = None
+                return False, None, message
+            return True, _book(args, self), None
+        return False, None, f"The simulated worker has no command '{kind}'."
 
 
 class _Server(uvicorn.Server):
@@ -99,3 +191,230 @@ def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def ps_like(text: str) -> str:
+    """PowerShell -like pattern: drop CR, escape `[ ] * ?`, collapse digit runs."""
+    text = text.replace("\r", "")
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char.isdigit():
+            while index < len(text) and text[index].isdigit():
+                index += 1
+            out.append("*")
+            continue
+        if char in "[]*?":
+            out.append("`")
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def like(pattern: str, text: str) -> bool:
+    """True when `text` matches a pattern from `ps_like` (PowerShell -like)."""
+    text = text.replace("\r", "")
+    pieces = ["^"]
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "`" and index + 1 < len(pattern):
+            pieces.append(re.escape(pattern[index + 1]))
+            index += 2
+            continue
+        if char == "*":
+            pieces.append(".*")
+        elif char == "?":
+            pieces.append(".")
+        else:
+            pieces.append(re.escape(char))
+        index += 1
+    pieces.append("$")
+    return re.match("".join(pieces), text) is not None
+
+
+def _book(args: dict, guest: FakeGuest) -> dict:
+    raw = args.get("record_json") or "{}"
+    payload = json.loads(raw) if isinstance(raw, str) else raw
+    values = payload.get("values") or {}
+    answers = payload.get("answers") or []
+    outcome = _outcome(values, answers, guest)
+    blob = "review.png" if outcome.get("status") == "needs_review" else ""
+    return {"json": json.dumps(outcome), "screenshot_blob": blob}
+
+
+def _outcome(values: dict, answers: list, guest: FakeGuest) -> dict:
+    supplier = str(values.get("supplier_no") or "").strip()
+    invoice = str(values.get("invoice_no") or "").strip()
+    beldat = str(values.get("invoice_date") or "").strip()
+    net_text = str(values.get("net_amount") or "").strip()
+    vat_text = str(values.get("vat_rate") or "").strip()
+    terms = str(values.get("payment_terms") or "").strip()
+    cost = str(values.get("cost_center") or "").strip()
+    iban = str(values.get("iban") or "").strip()
+    description = str(values.get("description") or "").strip()
+
+    if supplier == "":
+        return _rejected("Fehler E001: LiefNr fehlt.")
+    known = SUPPLIERS.get(supplier)
+    if known is None:
+        return _rejected(f"Fehler E002: Lieferant {supplier} nicht im Stamm.")
+    name, blocked = known
+    if blocked:
+        return _rejected(
+            f"Fehler E015: Lieferant {supplier} gesperrt - keine Buchung möglich."
+        )
+    if invoice == "":
+        return _rejected("Fehler E003: BelegNr fehlt.")
+    if len(invoice) > 16:
+        return _rejected("Fehler E004: BelegNr zu lang (max. 16 Zeichen).")
+    parsed = _parse_date(beldat)
+    if parsed is None:
+        return _rejected("Fehler E005: BelDat ungültig (TT.MM.JJJJ).")
+    if parsed > date.today():
+        return _rejected("Fehler E006: BelDat liegt in der Zukunft.")
+    net = _parse_amount(net_text)
+    if net is None:
+        return _rejected("Fehler E007: Netto ungültig (Format 1.234,56).")
+    if net == 0:
+        return _rejected("Fehler E008: Netto muss größer 0 sein.")
+    rate = _rate(vat_text)
+    if rate is None:
+        return _rejected("Fehler E009: USt fehlt.")
+    if terms == "":
+        return _rejected("Fehler E010: ZlgBed fehlt.")
+    if cost not in COST_CENTRES:
+        return _rejected(f"Fehler E011: KSt {cost} unbekannt.")
+    if not _iban_ok(iban):
+        return _rejected("Fehler E012: IBAN ungültig (Prüfziffer).")
+    if len(description) > 40:
+        return _rejected("Fehler E014: Text zu lang (max. 40 Zeichen).")
+    key = (supplier.casefold(), invoice.casefold())
+    if key in guest.booked:
+        return _rejected(
+            f"Fehler E013: Beleg {invoice} für Lieferant {supplier} bereits gebucht."
+        )
+
+    given_name = str(values.get("supplier_name") or "").strip()
+    if given_name and given_name != name:
+        return {
+            "status": "needs_review",
+            "message": (
+                f"The application shows {name} for the supplier; "
+                f"the record says {given_name}."
+            ),
+            "data": {"field": "supplier_name"},
+            "log": [],
+        }
+
+    gross = (net * (Decimal(1) + (rate / Decimal(100)))).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if "gross_amount" in values and str(values.get("gross_amount") or "").strip():
+        said = str(values.get("gross_amount")).strip()
+        shown = _format_amount(gross)
+        parsed_gross = _parse_amount(said)
+        if parsed_gross is None or parsed_gross != gross:
+            return {
+                "status": "needs_review",
+                "message": (
+                    f"The application shows {shown} for Brutto; the record says {said}."
+                ),
+                "data": {"field": "gross_amount"},
+                "log": [],
+            }
+
+    if net >= Decimal("10000") and not _yes(answers, W101):
+        return {
+            "status": "needs_review",
+            "message": W101,
+            "data": {
+                "question": W101,
+                "buttons": ["Yes", "No"],
+                "declined_with": "No",
+            },
+            "log": [],
+        }
+
+    guest.booked.add(key)
+    guest.counter += 1
+    reference = f"{parsed.year}-{guest.counter:06d}"
+    return {
+        "status": "ok",
+        "message": f"Beleg {reference} gebucht.",
+        "data": {"reference": reference},
+        "log": [],
+    }
+
+
+def _rejected(message: str) -> dict:
+    return {"status": "rejected", "message": message, "data": {}, "log": []}
+
+
+def _yes(answers: list, question: str) -> bool:
+    for answer in answers:
+        if not isinstance(answer, dict):
+            continue
+        if str(answer.get("press")) != "Yes":
+            continue
+        if like(str(answer.get("match") or ""), question):
+            return True
+    return False
+
+
+def _parse_date(text: str) -> date | None:
+    if not re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", text):
+        return None
+    try:
+        return datetime.strptime(text, "%d.%m.%Y").date()
+    except ValueError:
+        return None
+
+
+def _parse_amount(text: str) -> Decimal | None:
+    if "," in text:
+        whole, frac = text.split(",", 1)
+        if not re.fullmatch(r"\d{1,3}(\.\d{3})*|\d+", whole):
+            return None
+        if not re.fullmatch(r"\d{1,2}", frac):
+            return None
+        return Decimal(whole.replace(".", "") + "." + frac)
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+|\d+", text):
+        return Decimal(text.replace(".", ""))
+    return None
+
+
+def _format_amount(number: Decimal) -> str:
+    quantized = abs(number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    whole, frac = f"{quantized:.2f}".split(".")
+    pieces: list[str] = []
+    while whole:
+        pieces.append(whole[-3:])
+        whole = whole[:-3]
+    return ".".join(reversed(pieces)) + "," + frac
+
+
+def _rate(text: str) -> Decimal | None:
+    found = re.match(r"(\d+)", text)
+    if found is None:
+        return None
+    return Decimal(found.group(1))
+
+
+def _iban_ok(raw: str) -> bool:
+    compact = raw.replace(" ", "").upper()
+    if not 15 <= len(compact) <= 34:
+        return False
+    if re.fullmatch(r"[A-Z]{2}[0-9]{2}[A-Z0-9]+", compact) is None:
+        return False
+    moved = compact[4:] + compact[:4]
+    digits = []
+    for char in moved:
+        if char.isdigit():
+            digits.append(char)
+        elif char.isalpha():
+            digits.append(str(ord(char) - 65 + 10))
+        else:
+            return False
+    return int("".join(digits)) % 97 == 1

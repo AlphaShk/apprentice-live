@@ -164,57 +164,105 @@ Returns a sentence when the one screen is taken, empty when free:
    touches nothing, and the reset that clears a stuck app must stay possible).
 
 It refuses with 409 "The screen is in use. <sentence> Try again when it is free.":
-`teach_start`, `guest_update` (worker update), `POST /api/app/launch` (open or reset the
-app), `lab person`. Research has its own stricter check (teaching, current, or any queued
-record). The battery's own resets go through the service, not the route, so they are not
-refused by it.
+`teach_start`, `guest_update` (worker update), `lab person`. `POST /api/app/launch` uses
+a longer sentence, because a reset must not happen while the sentence is true: "The screen
+is in use. <sentence> The application was not started or reset; try again when the screen
+is free." Otherwise launch sends `launch_app {reset}` and returns the worker's reply.
+The sentences, in order, are "A demonstration of '<n>' is being recorded.", "The researcher
+is running experiments on '<s>'.", "A record is being entered.", and "1 record waits in the
+queue to be entered." or "<n> records wait in the queue to be entered." Research has its
+own stricter check (teaching, current, or any queued record). The battery's own resets go
+through the service, not the route, so they are not refused by it.
 
 ### Queue loop
 
 `_queue_loop` runs forever: if not paused, not teaching and the worker connected, take the
-next queued job, set `current`, `_run` it; else sleep 0.25 s. Any exception is printed and
-the loop continues after 1 s (one record must never kill the loop).
+next queued job, set `current`, `_run` it; else sleep 0.25 s. `current` is cleared after
+every job. Any exception is printed as `queue: <Type>: <message>`, that job is marked
+`error` with stage `run` and the exception text, and the loop sleeps 1 s and goes on. A
+broken contract is therefore not picked up again forever. One record must never kill the loop.
 
 `_run(job)`:
 
-1. Load the contract; missing -> `error`, stage `intake`.
-2. `prepare`; any problem -> `needs_review`, stage `intake`, message = first problem,
-   `screen_values` = what did convert. The app is never touched.
-3. Mark `running`; payload = `{values, answers}` where answers = contract `answers` + the
-   job's one-off answers, each `{match, press}`.
-4. `_push` the script, `run_script` with timeout 120 s. On `GuestError`/bad JSON: `error`,
-   stage `run`, and **pause** the queue: "The worker failed while entering a record; check
-   the app, then resume."
-5. Store status, stage `app`, message, reference (from `data.reference`), data, log,
-   screenshot. If `data.blocked` (a dialog with no negative button was left open): pause
-   with "The app is showing a question nobody has answered yet."
+1. Load the contract. Missing -> `error`, stage `intake`, message "No skill named '<name>'.
+   Teach it first." The queue is not paused.
+2. `prepare`; any problem -> `needs_review`, stage `intake`, message = the first problem's
+   message, `problems` stored, `screen_values` = what did convert. The guest is sent no
+   command at all.
+3. Mark `running` and store `screen_values`. The payload is JSON text with `ensure_ascii`
+   (`{values, answers}`). Answers are the contract's answers first, then the job's own,
+   each cut to `{match, press}`.
+4. `_push` compiles and sends `put_file` with
+   `{path: "skills\<name>\run.ps1", content, bom: true}` only when the script differs from
+   what the guest already has. The line that starts with `# Compiled` is ignored in that
+   comparison. The remembered copy is forgotten when the worker reports a new boot id, and
+   when a skill is saved or deleted. `run_script` is then called with
+   `{script: "skills\<name>\run.ps1", record_json: <payload>}` and a timeout of 120 s. The
+   reply is `{json: "<result JSON text>", screenshot_blob}`. A `GuestError`, JSON that does
+   not parse, a missing `json` field, or a compile error (`ValueError`): `error`, stage
+   `run`, message = the exception text, and the queue pauses with
+   `job:<id> The worker failed while entering a record; check the app, then resume.`
+5. The stored status is the script's status. Anything outside `ok`, `rejected`,
+   `needs_review` and `error` is stored as `error` with message
+   "The script reported an unknown status '<s>'." Otherwise the message is
+   `result.message` or empty. `reference` is `str(data.reference or "")`. `data` and `log`
+   (default `[]`) are stored, and the screenshot name comes from `screenshot_blob`. Stage
+   is `app`. A truthy `data.blocked` pauses with
+   `job:<id> The app is showing a question nobody has answered yet.` A question comes back
+   as `needs_review` with `data.question`, `data.buttons` and `data.declined_with`. The
+   script decides those; the service does not.
 
-`_finish` sets `finished` and fires the job's event so `wait(job_id, timeout)` returns.
+`_finish` sets `finished` and fires the job's event. `wait(job_id, timeout=90)` waits for
+that event. A timeout is not an error: the job is returned as it stands. A job that has no
+event (the process was restarted) is returned at once. An unknown id is 404 "No such job."
 
 ### Review and answers
 
-`retry(job_id, record?, answer?, mapping?)` only for terminal jobs (else 409):
+`retry(job_id, record?, answer?, mapping?)` applies to a terminal job (`ok`, `rejected`,
+`needs_review`, `error`, `dismissed`, so a finished or dismissed record may be entered
+again). An unknown job is 404 "No such job." A job that is still `queued` or `running` is
+409 "This record is still in the queue." The order is answer, then mapping, then requeue.
 
-- `answer {question, press, always}`: match pattern = `ps_like(question)` (numbers become
-  `*`). With `always`, appended to the contract's `answers` with `question` and `taught`
-  timestamp (applies to all future records); otherwise kept on this job only.
-- `mapping {field, code, option}`: the option must be offered by the control; adds
-  `canon(code) -> option` to the field's map (creating an identity map of options if the
-  field had none) and lists the code under `taught_by_person`.
-- `record`: replaces the record.
-- Then the job is reset to `queued` (problems, message, data, log, screenshot, stage,
-  reference, timestamps cleared), a new event is created, and a pause caused by this job is
-  lifted.
+- `answer {question, press, always}` becomes `{match: ps_like(question), press}`. `ps_like`
+  removes CR, puts a backtick in front of `[`, `]`, `*` and `?`, and collapses every run
+  of digits into one `*`. With `always`, the pair is appended only to the contract's
+  `answers`, together with `question` and `taught` (the current UTC time), and `skill.json`
+  is saved. Otherwise it is appended to this job's own answers.
+- `mapping {field, code, option}`: 400 "The skill has no field '<f>'." when the field is
+  absent. When the field has options and this option is not one of them: 400 "The screen
+  offers no option '<o>'." If the field's chain already has a `map` step,
+  `canon(code) -> option` is added to it. If it has none, the chain is replaced by an
+  identity map of the field's options plus that entry. The code is listed once under
+  `taught_by_person`. `skill.json` is saved.
+- `record` replaces the record. Anything that is not an object is 400 "A record is a JSON
+  object of field names and values."
+- Requeue sets `queued` and clears problems, message, data, log, screenshot, stage,
+  reference, `started` and `finished` (the two timestamps become `""`, never null).
+  `screen_values`, `attempts` and the job's answers are kept. A new event is created. A
+  pause is lifted only when `paused` starts with `job:<id>`.
 
-`dismiss` (not while queued/running) sets `dismissed` and lifts its pause. `resume` clears
-`paused`.
+`dismiss` uses the same 404 and 409 as retry for a queued or running job, then sets
+`dismissed` and lifts a pause that starts with this job's id. `resume` clears `paused`
+whatever it says.
 
 ### Other service operations
 
-- `submit(skill, record, batch)`: skill must exist, record must be an object.
-- `submit_batch`: empty -> 400; new 8-hex batch id; returns `{batch, count, jobs}`.
-- `parse_csv(text)`: strip BOM; delimiter `;` if the first 2000 chars contain more `;` than
-  `,`; `DictReader`; keys and values stripped; **empty cells are dropped** (= not sent).
+- `submit(skill, record, batch)`: a bad name is 400 "Skill names are lower-case letters,
+  digits and underscores, e.g. book_invoice." A missing skill is 404 "No skill named
+  '<name>'. Teach it first." A record that is not an object is 400 "A record is a JSON
+  object of field names and values." A single record passes `batch` `""`, never null.
+- `submit_batch`: every item is checked before any job is queued, so a bad item in the
+  middle does not leave half a batch behind. Empty -> 400 "The batch is empty." The batch
+  id is 8 hex characters. Returns `{batch, count, jobs}`.
+- The batch route decodes the body as UTF-8 with an optional BOM. The body is JSON when
+  the content type contains `json` or, after whitespace, it starts with `[`. Invalid JSON
+  is 400 "The batch is not valid JSON: <error>". A JSON value that is not an array is 400
+  "A JSON batch is an array of records." Anything else is CSV.
+- `parse_csv(text)`: delimiter `;` only when the first 2000 characters contain more `;`
+  than `,`; a tie stays `,`. Keys and values are trimmed and every value stays a string.
+  Empty cells are dropped (not sent). Extra cells are dropped, and a short row (fewer
+  cells than the header) is dropped. Blank lines are skipped. A header-only file is
+  "The batch is empty."
 - `describe(name, body)`: only title, description (400 chars) and field meanings (300);
   unknown field -> 400 listing the fields. Stored under `words`, applied to the contract.
 - `add_rule(name, body)`: see ANALYSIS.md section 11 (`check_evidence`, 422 on refusal).
@@ -225,8 +273,16 @@ the loop continues after 1 s (one record must never kill the loop).
   `put_file var\dev\exec.ps1` and runs it with `run_script`. Developer tool only.
 - `guest_update()`: refused while the screen is in use; `update`, then waits up to 60 s for
   a new boot id; "The worker took the new files but did not come back" otherwise.
+- `list_skills` is sorted by folder name. Each entry is `{name, title, description, inputs,
+  steps, created, engine}`. `inputs` counts fields whose role is not `check`. `engine`
+  comes from `understanding.engine`. `skill_detail` is `{spec, script, schema, example}`.
+  Deleting a skill that is not on disk is not an error. Queued jobs are left alone and
+  later end "No skill named ...". There is no PUT of a skill; that request is 405.
 - `state()`: `{guest: {connected, ...info}, teach: {name, started} | null, paused, current,
-  screen, counts, skills, research, model: {enabled, name}}`.
+  screen, counts, skills, research, model: {enabled, name}}`. `info` is null until the
+  worker has sent some, and again after a restart, so it is never spread into the guest
+  object without a fallback. `GET /api/state` merges this with `addresses` and does not
+  ping the worker: a ping behind a running record would wait on the one link.
 
 ---
 
@@ -238,8 +294,8 @@ Errors: `ServiceError` -> its status with `{"detail": "<sentence>"}`; `GuestErro
 
 | Method, path | Body / query | Returns |
 | --- | --- | --- |
-| GET `/api/state` | - | `state()` (pings the worker for info if missing) |
-| POST `/api/app/launch` | `{"reset": bool}` | worker reply; 409 if the screen is in use |
+| GET `/api/state` | - | `state()` plus `addresses`. Does not ping the worker |
+| POST `/api/app/launch` | `{"reset": bool}` | worker reply; 409 "The screen is in use. <sentence> The application was not started or reset; try again when the screen is free." |
 | POST `/api/teach/start` | `{name, example?, title?, app?}` | the session |
 | POST `/api/teach/stop` | - | the new contract |
 | POST `/api/teach/cancel` | - | `{ok}` |
