@@ -1,0 +1,701 @@
+{
+  "name": "book_invoice",
+  "title": "Book invoice",
+  "description": "",
+  "version": 1,
+  "created": "2026-12-18T13:48:05Z",
+  "app": {
+    "process": "FibuEingang",
+    "exe": "C:\\apprentice\\guest\\dist\\FibuEingang.exe",
+    "window_title": "FIBU-EINGANG 2.3 - Mandant 001"
+  },
+  "inputs": [
+    {
+      "name": "supplier_no",
+      "label": "LiefNr",
+      "description": "",
+      "type": "string",
+      "required": true,
+      "example": "4711",
+      "role": "input",
+      "control": {
+        "key": "main/Text1",
+        "automation_id": "Text1",
+        "name": "LiefNr:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "text"
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "supplier_name",
+      "label": "LiefNr (filled in by the app)",
+      "description": "",
+      "type": "string",
+      "required": false,
+      "example": "Holzbau Maier GmbH",
+      "role": "check",
+      "control": {
+        "key": "main/Text2",
+        "automation_id": "Text2",
+        "name": "LiefNr:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "text"
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "invoice_no",
+      "label": "BelegNr",
+      "description": "",
+      "type": "string",
+      "required": true,
+      "example": "RE-2026-1187",
+      "role": "input",
+      "control": {
+        "key": "main/Text3",
+        "automation_id": "Text3",
+        "name": "BelegNr:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "text"
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "invoice_date",
+      "label": "BelDat",
+      "description": "",
+      "type": "date",
+      "required": true,
+      "example": "2026-12-03",
+      "role": "input",
+      "control": {
+        "key": "main/Text4",
+        "automation_id": "Text4",
+        "name": "BelDat:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "date",
+          "in": "YYYY-MM-DD",
+          "out": "DD.MM.YYYY"
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "net_amount",
+      "label": "Netto",
+      "description": "",
+      "type": "number",
+      "required": true,
+      "example": 1234.5,
+      "role": "input",
+      "control": {
+        "key": "main/Text5",
+        "automation_id": "Text5",
+        "name": "Netto:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "decimal",
+          "decimal_sep": ",",
+          "thousands_sep": "",
+          "places": 2
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "vat_rate",
+      "label": "USt",
+      "description": "",
+      "type": "number",
+      "required": true,
+      "example": 20,
+      "role": "input",
+      "control": {
+        "key": "main/Combo1",
+        "automation_id": "Combo1",
+        "name": "USt:",
+        "control_type": "ComboBox",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "map",
+          "map": {
+            "20": "20 % Normalsatz",
+            "13": "13 % ermäßigt",
+            "10": "10 % ermäßigt",
+            "0": "0 % steuerfrei"
+          },
+          "inferred": [
+            "13",
+            "10",
+            "0"
+          ]
+        }
+      ],
+      "options": [
+        "20 % Normalsatz",
+        "13 % ermäßigt",
+        "10 % ermäßigt",
+        "0 % steuerfrei"
+      ],
+      "source": "demonstrated"
+    },
+    {
+      "name": "gross_amount",
+      "label": "Brutto",
+      "description": "",
+      "type": "number",
+      "required": false,
+      "example": 1481.4,
+      "role": "check",
+      "control": {
+        "key": "main/Text6",
+        "automation_id": "Text6",
+        "name": "Brutto:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "decimal",
+          "decimal_sep": ",",
+          "thousands_sep": ".",
+          "places": 2
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "payment_terms",
+      "label": "ZlgBed",
+      "description": "",
+      "type": "enum",
+      "required": true,
+      "example": "NET30",
+      "role": "input",
+      "control": {
+        "key": "main/Combo2",
+        "automation_id": "Combo2",
+        "name": "ZlgBed:",
+        "control_type": "ComboBox",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "map",
+          "map": {
+            "NET30": "30 Tage netto"
+          }
+        }
+      ],
+      "options": [
+        "sofort netto",
+        "14 Tage netto",
+        "30 Tage netto",
+        "14 Tage 2 % Skonto"
+      ],
+      "source": "demonstrated"
+    },
+    {
+      "name": "cost_center",
+      "label": "KSt",
+      "description": "",
+      "type": "string",
+      "required": true,
+      "example": "3100",
+      "role": "input",
+      "control": {
+        "key": "main/Text7",
+        "automation_id": "Text7",
+        "name": "KSt:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "text"
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "iban",
+      "label": "IBAN",
+      "description": "",
+      "type": "string",
+      "required": true,
+      "example": "AT611904300234573201",
+      "role": "input",
+      "control": {
+        "key": "main/Text8",
+        "automation_id": "Text8",
+        "name": "IBAN:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "text"
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "description",
+      "label": "Text",
+      "description": "",
+      "type": "string",
+      "required": true,
+      "example": "Bauholz Dezember",
+      "role": "input",
+      "control": {
+        "key": "main/Text9",
+        "automation_id": "Text9",
+        "name": "Text:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "text"
+        }
+      ],
+      "options": null,
+      "source": "demonstrated"
+    },
+    {
+      "name": "payment_block",
+      "label": "Zlg.sperre",
+      "description": "",
+      "type": "boolean",
+      "required": false,
+      "example": false,
+      "role": "input",
+      "control": {
+        "key": "main/Check1",
+        "automation_id": "Check1",
+        "name": "Zlg.sperre",
+        "control_type": "CheckBox",
+        "index": 1
+      },
+      "transform": [
+        {
+          "op": "bool"
+        }
+      ],
+      "options": null,
+      "source": "by elimination"
+    }
+  ],
+  "ignored_inputs": [
+    "currency"
+  ],
+  "steps": [
+    {
+      "do": "press",
+      "target": {
+        "key": "main/Command1",
+        "automation_id": "Command1",
+        "name": "Neu   F2",
+        "control_type": "Button",
+        "index": 1
+      },
+      "label": "Neu F2"
+    },
+    {
+      "do": "type",
+      "target": {
+        "key": "main/Text1",
+        "automation_id": "Text1",
+        "name": "LiefNr:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "value": "4711",
+      "label": "LiefNr",
+      "input": "supplier_no"
+    },
+    {
+      "do": "key",
+      "key": "TAB",
+      "mods": [],
+      "label": "TAB",
+      "why": "leave the field"
+    },
+    {
+      "do": "expect",
+      "target": {
+        "key": "main/Text2",
+        "automation_id": "Text2",
+        "name": "LiefNr:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "input": "supplier_name",
+      "value": "Holzbau Maier GmbH",
+      "label": "LiefNr (filled in by the app)"
+    },
+    {
+      "do": "type",
+      "target": {
+        "key": "main/Text3",
+        "automation_id": "Text3",
+        "name": "BelegNr:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "value": "RE-2026-1187",
+      "label": "BelegNr",
+      "input": "invoice_no"
+    },
+    {
+      "do": "type",
+      "target": {
+        "key": "main/Text4",
+        "automation_id": "Text4",
+        "name": "BelDat:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "value": "03.12.2026",
+      "label": "BelDat",
+      "input": "invoice_date"
+    },
+    {
+      "do": "type",
+      "target": {
+        "key": "main/Text5",
+        "automation_id": "Text5",
+        "name": "Netto:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "value": "1234,50",
+      "label": "Netto",
+      "input": "net_amount"
+    },
+    {
+      "do": "select",
+      "target": {
+        "key": "main/Combo1",
+        "automation_id": "Combo1",
+        "name": "USt:",
+        "control_type": "ComboBox",
+        "index": 1
+      },
+      "value": "20 % Normalsatz",
+      "label": "USt",
+      "input": "vat_rate"
+    },
+    {
+      "do": "key",
+      "key": "TAB",
+      "mods": [],
+      "label": "TAB",
+      "why": "leave the field"
+    },
+    {
+      "do": "expect",
+      "target": {
+        "key": "main/Text6",
+        "automation_id": "Text6",
+        "name": "Brutto:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "input": "gross_amount",
+      "value": "1.481,40",
+      "label": "Brutto"
+    },
+    {
+      "do": "select",
+      "target": {
+        "key": "main/Combo2",
+        "automation_id": "Combo2",
+        "name": "ZlgBed:",
+        "control_type": "ComboBox",
+        "index": 1
+      },
+      "value": "30 Tage netto",
+      "label": "ZlgBed",
+      "input": "payment_terms"
+    },
+    {
+      "do": "type",
+      "target": {
+        "key": "main/Text7",
+        "automation_id": "Text7",
+        "name": "KSt:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "value": "3100",
+      "label": "KSt",
+      "input": "cost_center"
+    },
+    {
+      "do": "type",
+      "target": {
+        "key": "main/Text8",
+        "automation_id": "Text8",
+        "name": "IBAN:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "value": "AT611904300234573201",
+      "label": "IBAN",
+      "input": "iban"
+    },
+    {
+      "do": "type",
+      "target": {
+        "key": "main/Text9",
+        "automation_id": "Text9",
+        "name": "Text:",
+        "control_type": "Edit",
+        "index": 1
+      },
+      "value": "Bauholz Dezember",
+      "label": "Text",
+      "input": "description"
+    },
+    {
+      "do": "check",
+      "target": {
+        "key": "main/Check1",
+        "automation_id": "Check1",
+        "name": "Zlg.sperre",
+        "control_type": "CheckBox",
+        "index": 1
+      },
+      "input": "payment_block",
+      "value": "off",
+      "label": "Zlg.sperre"
+    },
+    {
+      "do": "press",
+      "target": {
+        "key": "main/Command2",
+        "automation_id": "Command2",
+        "name": "Buchen   F10",
+        "control_type": "Button",
+        "index": 1
+      },
+      "label": "Buchen F10"
+    },
+    {
+      "do": "dialog",
+      "title": "FIBU-EINGANG",
+      "text": "Beleg buchen?",
+      "press": {
+        "automation_id": "6",
+        "name": "Yes"
+      },
+      "label": "Yes"
+    }
+  ],
+  "success": {
+    "target": {
+      "key": "main/StatusBar1",
+      "automation_id": "StatusBar1",
+      "name": "Bereit.  F2 = Neuer Beleg",
+      "control_type": "StatusBar",
+      "index": 1
+    },
+    "example": "Beleg 2026-000001 gebucht.",
+    "regex": "^Beleg ([\\d\\-./]+) gebucht\\.$"
+  },
+  "notes": [
+    "The check box 'Zlg.sperre' was never touched; it was matched to 'payment_block' because its state ('off') fits the example: please confirm.",
+    "Not used on this screen, accepted and ignored: currency.",
+    "Model reading skipped: the model is off."
+  ],
+  "understanding": {
+    "engine": "offline matcher",
+    "summary": [
+      "12 fields bound: 10 typed, 2 compared with what the app fills in.",
+      "Actions: Neu F2, Buchen F10, Yes.",
+      "Done when the app shows 'Beleg 2026-000001 gebucht.'."
+    ]
+  },
+  "rules": [
+    {
+      "id": "E013",
+      "field": null,
+      "tried": {},
+      "what": "the same record a second time",
+      "outcome": "rejected",
+      "app_says": "Fehler E013: Beleg RE-2026-1187 für Lieferant 4711 bereits gebucht.",
+      "meaning": "",
+      "evidence": {
+        "record": "d61ef1deb9",
+        "screenshot": "shot-ff0effa03ea9.png"
+      },
+      "source": "observed"
+    },
+    {
+      "id": "E002",
+      "field": "supplier_no",
+      "tried": {
+        "supplier_no": "9999"
+      },
+      "what": "a number of the same length that was never seen",
+      "outcome": "rejected",
+      "app_says": "Fehler E002: Lieferant 9999 nicht im Stamm.",
+      "meaning": "",
+      "evidence": {
+        "record": "d58e8c0b1f",
+        "screenshot": "shot-0ac542829c21.png"
+      },
+      "source": "observed"
+    },
+    {
+      "id": "E006",
+      "field": "invoice_date",
+      "tried": {
+        "invoice_date": "2035-12-03"
+      },
+      "what": "a date 9 years ahead",
+      "outcome": "rejected",
+      "app_says": "Fehler E006: BelDat liegt in der Zukunft.",
+      "meaning": "",
+      "evidence": {
+        "record": "a6923d5154",
+        "screenshot": "shot-9d36c0259cc6.png"
+      },
+      "source": "observed"
+    },
+    {
+      "id": "E008",
+      "field": "net_amount",
+      "tried": {
+        "net_amount": 0.0
+      },
+      "what": "zero",
+      "outcome": "rejected",
+      "app_says": "Fehler E008: Netto muss größer 0 sein.",
+      "meaning": "",
+      "evidence": {
+        "record": "93c53d8578",
+        "screenshot": "shot-a265daca6f2d.png"
+      },
+      "source": "observed"
+    },
+    {
+      "id": "E007",
+      "field": "net_amount",
+      "tried": {
+        "net_amount": -1234.5
+      },
+      "what": "a negative amount",
+      "outcome": "rejected",
+      "app_says": "Fehler E007: Netto ungültig (Format 1.234,56).",
+      "meaning": "",
+      "evidence": {
+        "record": "da81e9fea8",
+        "screenshot": "shot-35319e10a5da.png"
+      },
+      "source": "observed"
+    },
+    {
+      "id": "W101",
+      "field": "net_amount",
+      "tried": {
+        "net_amount": 123450.0
+      },
+      "what": "a hundred times the amount",
+      "outcome": "asks",
+      "app_says": "W101: Betrag über Freigabegrenze (10.000,00). Trotzdem buchen?",
+      "meaning": "",
+      "evidence": {
+        "record": "8c586cb3e5",
+        "screenshot": "shot-4a1fa0ff24cd.png"
+      },
+      "source": "observed",
+      "buttons": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "id": "E011",
+      "field": "cost_center",
+      "tried": {
+        "cost_center": "9999"
+      },
+      "what": "a number of the same length that was never seen",
+      "outcome": "rejected",
+      "app_says": "Fehler E011: KSt 9999 unbekannt.",
+      "meaning": "",
+      "evidence": {
+        "record": "18b15fa408",
+        "screenshot": "shot-16149399b460.png"
+      },
+      "source": "observed"
+    },
+    {
+      "id": "E012",
+      "field": "iban",
+      "tried": {
+        "iban": "AT001904300234573201"
+      },
+      "what": "the same account number with wrong check digits",
+      "outcome": "rejected",
+      "app_says": "Fehler E012: IBAN ungültig (Prüfziffer).",
+      "meaning": "",
+      "evidence": {
+        "record": "fefe9a436a",
+        "screenshot": "shot-50e34bc62e0f.png"
+      },
+      "source": "observed"
+    },
+    {
+      "id": "E014",
+      "field": "description",
+      "tried": {
+        "description": "Bauholz Dezember Bauholz Dezember Bauholz Dezember Bauholz Dezember Bauholz Dezember Bauholz Dezember Bauholz Dezember Bauholz Dezember"
+      },
+      "what": "the same text repeated to over 120 characters",
+      "outcome": "rejected",
+      "app_says": "Fehler E014: Text zu lang (max. 40 Zeichen).",
+      "meaning": "",
+      "evidence": {
+        "record": "a862ccc17e",
+        "screenshot": "shot-05341d2c2e30.png"
+      },
+      "source": "observed"
+    }
+  ]
+}

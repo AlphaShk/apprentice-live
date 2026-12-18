@@ -1,0 +1,15 @@
+{
+  "supplier_no": "4711",
+  "supplier_name": "Holzbau Maier GmbH",
+  "invoice_no": "RE-2026-1187",
+  "invoice_date": "2026-12-03",
+  "net_amount": 1234.5,
+  "vat_rate": 20,
+  "gross_amount": 1481.4,
+  "payment_terms": "NET30",
+  "cost_center": "3100",
+  "iban": "AT611904300234573201",
+  "payment_block": false,
+  "description": "Bauholz Dezember",
+  "currency": "EUR"
+}
