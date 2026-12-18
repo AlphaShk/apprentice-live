@@ -55,6 +55,7 @@ class FakeGuest:
         self.recording = False
         self.trace_bytes: bytes | None = None
         self.update_returns = True
+        self.narrate = False
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -151,6 +152,8 @@ class FakeGuest:
                 ok, payload, error = self._dispatch(command)
             except Exception as exc:
                 ok, payload, error = False, None, str(exc)
+            if self.narrate:
+                print(f"answered {command.get('type')}", flush=True)
             if ok:
                 self.result(command["id"], ok=True, result=payload)
             else:
@@ -454,3 +457,42 @@ def _iban_ok(raw: str) -> bool:
         else:
             return False
     return int("".join(digits)) % 97 == 1
+
+
+def run_hand(port: int, halt: threading.Event | None = None) -> None:
+    """Poll a service on this laptop until `halt` is set or the process is interrupted.
+
+    The token is the one `apprentice serve` already wrote. Teaching is answered with
+    the saved FIBU trace. One line is printed for each command.
+    """
+    from apprentice.config import guest_token, load_settings
+
+    settings = load_settings()
+    guest = FakeGuest(f"http://127.0.0.1:{port}", guest_token(settings))
+    guest.narrate = True
+    guest.start()
+    print("Simulated worker is polling. Ctrl+C ends it.", flush=True)
+    try:
+        while halt is None or not halt.is_set():
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        guest.stop()
+        guest.close()
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Simulated Windows worker for this laptop.")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args(argv)
+    try:
+        run_hand(args.port, None)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -508,6 +508,11 @@ def create_app(
     def samples(request: Request) -> dict:
         return request.app.state.core.samples()
 
+    @app.get("/")
+    def review_page() -> Response:
+        page = Path(__file__).resolve().parent / "web" / "index.html"
+        return Response(page.read_bytes(), media_type="text/html", headers={"Cache-Control": "no-store"})
+
     @app.get("/p")
     def pair(request: Request):
         if not request.app.state.pairing.take():

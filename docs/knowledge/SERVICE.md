@@ -527,17 +527,32 @@ the demo data; run the research battery afterwards to restore rule evidence.
 
 ## 9. The web page (`web/index.html`)
 
-Plain JS, polls `GET /api/state` and `GET /api/jobs?limit=400` every second (`tick`).
-Header pills: model ("reads screens with <model>" or "no model key: offline matcher") and
-worker (`user@computer` or "not connected" / "service unreachable").
+Plain HTML, CSS and JavaScript in one file. No build step, no framework, and no address
+of another site: every URL is relative, so the page works on this machine and through the
+tunnel. `GET /` serves the file with `Cache-Control: no-store`.
+
+The page polls `GET /api/state` and `GET /api/jobs?limit=400` every second. It keeps the
+last JSON text and changes the page only when that text changes. The detail panel is
+rebuilt only when that record changed, and never while a field in it has focus, so typing
+in the detail panel or in the record boxes is left as it is. If the service cannot be
+reached, the last data stays and polling continues.
+
+Text that comes from the service (record values, application messages, labels, rule text)
+is set as text, never as HTML. A button that is refused shows the response's `detail`
+sentence in a small red line under that button. The line goes away after 8 seconds. The
+page does not use an alert box.
+
+Header pills: the worker pill is green "worker connected", red "worker not connected", or
+grey "service unreachable" when `/api/state` fails. The model pill says "reads screens with
+<model>", or "no model key: offline matcher".
 
 | Panel | Contents and buttons (route called) |
 | --- | --- |
-| 1 Teach | Open app / Reset app data (`POST /api/app/launch {reset}`); skill name; example record textarea (prefilled from `/api/samples`); Start watching (`/api/teach/start`, disabled without worker); while recording: banner, Stop - I am done (`/api/teach/stop`), Cancel (`/api/teach/cancel`) |
-| 2 What it learned | skill selector (`GET /api/skills/{name}`); Research the app (`POST /api/skills/{name}/research`) with a progress banner "experiment n of N ... answers kept"; title, window, engine, model summary; table Incoming field / Screen field (label + AutomationId) / Conversion (badges: optional, cross-check, source if not demonstrated) / Meaning; steps line; "Done when the app says"; taught answers; notes; rules table (outcome, app's words + meaning, what was tried; a row opens its evidence record); tabs Script (run.ps1), Contract (skill.json), API (curl, OpenAPI link, `/docs`, schema) |
-| 3 Use it | one record textarea (prefilled from the contract's examples) -> Send record (`POST /run?wait=false`); many records (CSV or JSON array, or a file) -> Send batch (`POST /batch`) |
-| Records | status chips with counts (click filters), table with the first 5 record columns, message, reference; Clear list (`POST /api/jobs/clear`, confirm); paused banner with Resume (`POST /api/queue/resume`) |
-| Detail side panel | outcome, stage sentence (intake = stopped before the app; app = entered through the screen), attempt number, message, problems. For needs_review/rejected/error: the app's question with one button per offered answer + "Always answer this way" (`retry {answer}`); for unmapped/option problems a drop-down of options + Remember and enter (`retry {mapping}`); a cross-check mismatch sentence (app shows X, record says Y); editable record + Enter again (`retry {record}`) and Dismiss (`/dismiss`). Then typed values, screenshot, script log, record as received. It does not re-render while unchanged, so typing is not wiped |
+| 1 Teach | Open app / Reset app data (`POST /api/app/launch` with reset false or true). Reset asks "Empty the demo application's data?". Skill name, checked for lower case as it is typed. Example record, filled once from `GET /api/samples`. Start watching (`POST /api/teach/start`) is disabled while the worker is not connected. While `state.teach` is set: "Watching: do the task once in the application, then press Stop.", then Stop - I am done (`POST /api/teach/stop`) and Cancel (`POST /api/teach/cancel`). Stop shows "Learning..." until the answer, then selects that skill in panel 2 |
+| 2 What it learned | The skill selector lists `state.skills`. When the page opens it selects the newest by `created`. `GET /api/skills/{name}` supplies the title, description and engine. The table is Incoming field, Screen field (label, automation id in small grey), Conversion (the chain in words; badges "optional", "cross-check", "not demonstrated"), Meaning. The steps are one line ("Neu > supplier_no > ... > Buchen > Yes"). Then "Done when the application says: <success text>", the taught answers with when and the question, and the notes. Rules: outcome, the application's words with the meaning under them, what was tried. A row opens its evidence record. With no rules: "No rules yet: Research the app finds them." Research the app posts `/api/skills/{name}/research`. A 404 or 405 shows "Research is not available yet." and nothing else. While `state.research` is running the banner is "experiment n of N ...". Tabs Script and Contract are monospace and read-only, each with a copy button. API shows a curl line for `/api/skills/{name}/run` with the example, a link to `/docs`, and the record schema |
+| 3 Use it | One-record box, prefilled from the skill's example, then Send record (`POST /api/skills/{name}/run?wait=false`). Invalid JSON shows "That is not valid JSON: <error>" and sends nothing. Many records, or a file of `.csv` or `.json`, then Send batch (`POST /api/skills/{name}/batch`). The content type is `application/json` or `text/csv` from the first character. The page shows "<n> records queued" |
+| Records | Status chips with counts. A click filters, and a second click clears the filter. Columns: status, the first 5 record fields, message, reference, time. Newest first. Clear list asks "Delete all records from the list?" and posts `/api/jobs/clear`. Labels: done (green), rejected by app (red), needs a person (amber), error (grey-red), entering (blue, pulsing), queued (grey), dismissed (light grey) |
+| Detail side panel | Slides in from the right. Order: outcome, stage sentence (intake: "Stopped before the application: nothing was typed."; app: "Entered through the application's screen."), attempt, message, problems (one line each, with the field). Then, only for needs a person, rejected by app and error: the application's question with one button per offered answer and "Always answer this way", then retry `{answer: {question, press, always}}`; for each unmapped or option problem a drop-down and Remember and enter, then retry `{mapping: {field, code, option}}`; a cross-check "The application shows <X>; the record says <Y>."; the editable record with Enter again (retry `{record}`) and Dismiss. Then the typed values, the screenshot from `/api/blobs/<name>` (a click enlarges it), the script log (collapsed) and the record as received. After a retry the panel shows "Sent again: queued" and stays on that record |
 
 Status labels shown: done, rejected by app, needs a person, error, entering, queued, dismissed.
 
@@ -547,8 +562,15 @@ Status labels shown: done, rejected by app, needs a person, error, entering, que
 
 No VM needed: `tests/fake_guest.py` imitates the worker over the real GuestLink (polls,
 resolves) and the demo app's rules (IBAN mod-97, supplier master, duplicates, approval
-question, gross mismatch) and counts commands in flight. `tests/fixture_trace.py` is a
-hand-built trace in the recorder format (Neu, fill form, Buchen, confirm dialog). The LLM
+question, gross mismatch) and counts commands in flight.
+
+`uv run python tests/fake_guest.py --port 8765` connects to `apprentice serve` on this
+laptop as if it were the Windows worker. It reads the guest token the service already
+wrote, polls, and runs records with the same simulated application the tests use. Teaching
+is answered with `tests/traces/real_tab.json`. It prints one line for each command it
+answers. Ctrl+C ends it. This is how the page is clicked through without the VM.
+
+`tests/fixture_trace.py` is a hand-built trace in the recorder format (Neu, fill form, Buchen, confirm dialog). The LLM
 tests run a fake OpenAI-compatible HTTP server.
 
 | Area | Tests |
