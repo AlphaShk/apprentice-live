@@ -1,0 +1,14 @@
+# Project settings for Grok Build. Written from the documentation, not yet tried with the
+# grok command itself: check with `grok mcp doctor` and `grok inspect` on first use.
+
+# The connector: every learned skill as a tool. Needs `make serve` running, and `apprentice mcp`
+# (src/apprentice/mcp_server.py) to be built first: until then `grok mcp doctor` reports it failing.
+[mcp_servers.apprentice]
+command = "uv"
+args = ["run", "apprentice", "mcp"]
+
+# The three roles are skills: .grok/skills/observer, researcher, connector (/observer, ...).
+# A project file may only hold [mcp_servers], [plugins] and [permission]; a model per subagent
+# goes into your own ~/.grok/config.toml under [subagents.models]. Suggested, with model names
+# from the documentation that nobody has tried: researcher "grok-4.7", observer and connector
+# "grok-build". Before the event the researcher ran on a stronger model than the other two.

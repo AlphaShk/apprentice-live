@@ -1,0 +1,421 @@
+# Service knowledge (owner C)
+
+What the first prototype's host service did, written down so it can be rebuilt from
+scratch: `service.py`, `api.py`, `mcp_server.py`, `store.py`, `guestlink.py`, `config.py`,
+`cli.py`, `selftest.py`, `web/index.html`. Prose, not code. `docs/ARCHITECTURE.md` already
+covers the two machines, the outcome table of a run and the retry body; `AGENTS.md` covers
+the rules. This file adds the detail. The analysis side (contract, compiler, research
+battery) is in `ANALYSIS.md`.
+
+Stack used: Python 3.11+, FastAPI + uvicorn, sqlite3 (stdlib), `openai` client for xAI,
+`mcp` SDK for the connector, plain HTML/JS page with no build step.
+
+---
+
+## 1. Configuration (`config.py`)
+
+A minimal `.env` reader (lines `KEY="value"`, `#` comments, quotes stripped; real environment
+variables win), then a frozen `Settings`:
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `APPRENTICE_PORT` | 8765 | HTTP port (the page, the API, the guest link) |
+| `APPRENTICE_VAR` | `<repo>/var` | job DB `apprentice.sqlite`, `blobs/` (traces, screenshots), `guest_token`, `selftest/`, `lab/` |
+| `APPRENTICE_SKILLS` | `<repo>/skills` | one directory per skill |
+| `APPRENTICE_LLM` | `auto` | `off` disables the model even with a key |
+| `XAI_API_KEY` | empty | model enabled only if set (and not `off`) |
+| `XAI_BASE_URL` | `https://api.x.ai/v1` | OpenAI-compatible endpoint |
+| `XAI_MODEL` | `grok-4.7` | model used while teaching |
+| `XAI_TIMEOUT` | 45 | seconds to wait for the model's answer |
+| `APPRENTICE_SANDBOX_APPS` | empty | extra process names experiments may run on (research) |
+| `APPRENTICE_ALLOW_NETS` | empty | extra trusted networks, written as the host's own address with prefix, comma or semicolon separated |
+
+Fixed: guest root `C:\apprentice` on Windows. `guest_token()` creates a random 40-hex
+secret in `var/guest_token` on first use (mode 600). Directories are created at load.
+
+---
+
+## 2. GuestLink: one command at a time (`guestlink.py`)
+
+The Windows worker **long-polls** the host; the host never connects to the VM.
+
+- `call(kind, args, timeout)`: refuses at once if not connected ("start
+  C:\apprentice\start-worker.cmd (first time: apprentice guest pair)"). Holds an asyncio
+  lock for the whole round trip, so **only one command is ever in flight**. Puts
+  `{id (12 hex), type, args}` on a queue, waits on a future; on timeout removes it and raises
+  `GuestError("The Windows worker did not answer '<kind>' within N s.")`.
+- `poll(wait)`: called by the worker's HTTP request; returns the next command or None after
+  `wait` s. Commands whose caller already gave up are skipped. Marks the command in flight.
+- `resolve(body)`: `{id, ok, result | error}` completes the future (error -> `GuestError`).
+- `seen(boot)`: updates last-seen; a new `boot` id means the worker restarted: clear cached
+  info and call `on_boot` (the service then forgets which scripts the guest has).
+- `connected`: seen within 35 s, **or** busy with an in-flight command (a worker in a long
+  command does not poll but is still there).
+
+Commands the service sends: `ping` (worker info: user, computer, interactive...),
+`put_file {path, content, bom}`, `run_script {script, record_json}` -> `{json,
+screenshot_blob}`, `launch_app {process, exe, reset}`, `record_start {process}`,
+`record_stop` -> `{blob}` (the trace, uploaded as a blob), `inspect {process}` -> `{blob}`,
+`screenshot` -> `{blob}`, `update` (worker fetches new files and restarts with exit 42).
+
+---
+
+## 3. Job store (`store.py`, SQLite)
+
+One table `jobs`:
+
+| Column | Notes |
+| --- | --- |
+| `seq` | INTEGER PK AUTOINCREMENT: queue order |
+| `id` | 10 hex, unique |
+| `skill`, `batch` | batch id groups a CSV/array upload (8 hex) or a research run (`probe-xxxxxx`) |
+| `status` | see below |
+| `record` | JSON: the record as received |
+| `screen_values` | JSON: what `prepare` produced (screen-ready) |
+| `answers` | JSON list: one-off answers for this record `{match, press}` |
+| `problems` | JSON list from `prepare` |
+| `message` | the application's own words, or why a person must look |
+| `reference` | captured from the success line |
+| `data` | JSON from the script: `question`, `buttons`, `blocked`, `note`, `field`, `label`, `app_value`, `sent_value`, `reference` |
+| `log` | JSON list: script log lines |
+| `screenshot` | blob name |
+| `stage` | `intake` (stopped by the contract), `run` (worker failed), `app` (the app answered) |
+| `attempts`, `created`, `started`, `finished` | UTC ISO ms timestamps |
+
+JSON columns decode to `[]` (answers, problems, log) or `{}` when empty. A lock wraps every
+statement (one connection shared across threads). **On start-up any `running` job becomes
+`error`** with "Service restarted while this record was being entered; check the app before
+retrying." Operations: add, get, update (only known columns), next_queued (lowest seq),
+list (filter by status/batch/skill, newest first, limit), counts by status, clear.
+
+**Job states**: `queued -> running -> ok | rejected | needs_review | error`;
+`needs_review/rejected/error -> queued` (retry) or `dismissed`. Terminal set: ok, rejected,
+needs_review, error, dismissed.
+
+---
+
+## 4. The orchestrator (`service.py`, class `Apprentice`)
+
+State held in memory: `teach` (current demonstration or None), `paused` (non-empty string =
+why the queue is stopped; `job:<id> <reason>` when a job caused it), `current` (job id on the
+screen), `_pushed` (skill -> script text the guest has), per-job `asyncio.Event`s for
+waiting, `research` progress.
+
+### Skills on disk
+
+`skills/<name>/skill.json`, `run.ps1` (UTF-8 BOM), `trace.json`, `example.json`. Names must
+match `^[a-z][a-z0-9_]{1,40}$` ("Skill names are lower-case letters, digits and
+underscores"). `save_skill` compiles first (validates), then writes both files and forgets
+the pushed copy. `_push(name)` compiles and sends `put_file skills\<name>\run.ps1` only if the
+script changed, ignoring the `# Compiled` timestamp line.
+
+### Teaching
+
+- `teach_start(name, example, title, app)`: refuses if already teaching or the screen is in
+  use (409). Launches the app (no reset), `record_start`, stores the session.
+- `teach_stop()`: `record_stop`, read the trace blob, `learn(...)`.
+- `teach_cancel()`: `record_stop`, ignore errors, drop the session.
+- `learn(name, trace, example, title)`: `analyze`; no steps -> 422 "Nothing was recorded in
+  the application. Was the task done in its window?"; `llm.enrich`; keep old `rules` (whose
+  field still exists) and `words`; write trace, example, contract, script; push if connected.
+  Also used by `apprentice learn` for a saved trace (no VM).
+
+### Screen guard: `screen_user()`
+
+Returns a sentence when the one screen is taken, empty when free:
+
+1. a demonstration is being recorded;
+2. the researcher is running experiments;
+3. a record is being entered;
+4. records wait in the queue (only counted when the queue is **not** paused: a paused queue
+   touches nothing, and the reset that clears a stuck app must stay possible).
+
+It refuses with 409 "The screen is in use. <sentence> Try again when it is free.":
+`teach_start`, `guest_update` (worker update), `POST /api/app/launch` (open or reset the
+app), `lab person`. Research has its own stricter check (teaching, current, or any queued
+record). The battery's own resets go through the service, not the route, so they are not
+refused by it.
+
+### Queue loop
+
+`_queue_loop` runs forever: if not paused, not teaching and the worker connected, take the
+next queued job, set `current`, `_run` it; else sleep 0.25 s. Any exception is printed and
+the loop continues after 1 s (one record must never kill the loop).
+
+`_run(job)`:
+
+1. Load the contract; missing -> `error`, stage `intake`.
+2. `prepare`; any problem -> `needs_review`, stage `intake`, message = first problem,
+   `screen_values` = what did convert. The app is never touched.
+3. Mark `running`; payload = `{values, answers}` where answers = contract `answers` + the
+   job's one-off answers, each `{match, press}`.
+4. `_push` the script, `run_script` with timeout 120 s. On `GuestError`/bad JSON: `error`,
+   stage `run`, and **pause** the queue: "The worker failed while entering a record; check
+   the app, then resume."
+5. Store status, stage `app`, message, reference (from `data.reference`), data, log,
+   screenshot. If `data.blocked` (a dialog with no negative button was left open): pause
+   with "The app is showing a question nobody has answered yet."
+
+`_finish` sets `finished` and fires the job's event so `wait(job_id, timeout)` returns.
+
+### Review and answers
+
+`retry(job_id, record?, answer?, mapping?)` only for terminal jobs (else 409):
+
+- `answer {question, press, always}`: match pattern = `ps_like(question)` (numbers become
+  `*`). With `always`, appended to the contract's `answers` with `question` and `taught`
+  timestamp (applies to all future records); otherwise kept on this job only.
+- `mapping {field, code, option}`: the option must be offered by the control; adds
+  `canon(code) -> option` to the field's map (creating an identity map of options if the
+  field had none) and lists the code under `taught_by_person`.
+- `record`: replaces the record.
+- Then the job is reset to `queued` (problems, message, data, log, screenshot, stage,
+  reference, timestamps cleared), a new event is created, and a pause caused by this job is
+  lifted.
+
+`dismiss` (not while queued/running) sets `dismissed` and lifts its pause. `resume` clears
+`paused`.
+
+### Other service operations
+
+- `submit(skill, record, batch)`: skill must exist, record must be an object.
+- `submit_batch`: empty -> 400; new 8-hex batch id; returns `{batch, count, jobs}`.
+- `parse_csv(text)`: strip BOM; delimiter `;` if the first 2000 chars contain more `;` than
+  `,`; `DictReader`; keys and values stripped; **empty cells are dropped** (= not sent).
+- `describe(name, body)`: only title, description (400 chars) and field meanings (300);
+  unknown field -> 400 listing the fields. Stored under `words`, applied to the contract.
+- `add_rule(name, body)`: see ANALYSIS.md section 11 (`check_evidence`, 422 on refusal).
+- `screen()`: `inspect` -> windows with controls `{id, type, label, value, enabled,
+  options}`, offscreen controls dropped. `screenshot()` -> blob name.
+- `guest_exec(command)`: wraps the PowerShell in a script that captures all output streams
+  (and an `ERROR:` line with the stack on exception), writes a result JSON, sends it with
+  `put_file var\dev\exec.ps1` and runs it with `run_script`. Developer tool only.
+- `guest_update()`: refused while the screen is in use; `update`, then waits up to 60 s for
+  a new boot id; "The worker took the new files but did not come back" otherwise.
+- `state()`: `{guest: {connected, ...info}, teach: {name, started} | null, paused, current,
+  screen, counts, skills, research, model: {enabled, name}}`.
+
+---
+
+## 5. HTTP routes (`api.py`)
+
+Errors: `ServiceError` -> its status with `{"detail": "<sentence>"}`; `GuestError` -> 503.
+
+### Public API (`/api`, shown in `/docs`)
+
+| Method, path | Body / query | Returns |
+| --- | --- | --- |
+| GET `/api/state` | - | `state()` (pings the worker for info if missing) |
+| POST `/api/app/launch` | `{"reset": bool}` | worker reply; 409 if the screen is in use |
+| POST `/api/teach/start` | `{name, example?, title?, app?}` | the session |
+| POST `/api/teach/stop` | - | the new contract |
+| POST `/api/teach/cancel` | - | `{ok}` |
+| GET `/api/skills` | - | list `{name, title, description, inputs (typed count), steps, created, engine}` |
+| GET `/api/skills/{name}` | - | `{spec, script, schema, example}` |
+| DELETE `/api/skills/{name}` | - | `{ok}` |
+| GET `/api/skills/{name}/openapi.json` | - | standalone OpenAPI 3.1 for `/run` and `/batch` of this skill, server = request base URL, result schema `{id, status enum, message, reference}` |
+| POST `/api/skills/{name}/research` | `{"only": field?}` | research progress (403 not sandbox, 422 no example, 409 busy, 503 no worker) |
+| POST `/api/skills/{name}/rules` | `{record, app_says, meaning?, id?, field?, what?}` | the rule (422 if evidence fails) |
+| POST `/api/skills/{name}/describe` | `{title?, description?, fields?: {name: text}}` | `{title, description, fields}` |
+| GET `/api/lab/screen` | - | windows and controls now |
+| POST `/api/lab/screenshot` | - | `{blob}` |
+| POST `/api/skills/{name}/run` | record JSON; query `wait=true`, `timeout=90` | the job (after the outcome, or queued if `wait=false`) |
+| POST `/api/skills/{name}/batch` | JSON array, or CSV with header (by content type or leading `[`) | `{batch, count, jobs}` |
+| GET `/api/jobs` | `status`, `batch`, `skill`, `limit` (max 1000) | jobs, newest first |
+| GET `/api/jobs/{id}` | - | one job (404) |
+| POST `/api/jobs/{id}/retry` | `{record?, answer?, mapping?}` | the re-queued job |
+| POST `/api/jobs/{id}/dismiss` | - | the job |
+| POST `/api/queue/resume` | - | `{ok}` |
+| POST `/api/jobs/clear` | - | `{ok}` (deletes all jobs) |
+| GET `/api/blobs/{name}` | name `^[A-Za-z0-9._-]{1,80}$` | the file (screenshots) |
+| GET `/api/samples` | - | `{example, csv}` from `data/` |
+| GET `/` | - | the page |
+
+### Guest side (`/guest`, hidden, header `X-Apprentice-Token` required)
+
+| Route | Purpose |
+| --- | --- |
+| GET `/guest/poll?wait=20&boot=<id>` | long poll (wait clamped 1..25 s); 204 when nothing; command JSON is **ASCII-only** (PowerShell 5.1 guesses encodings badly) |
+| POST `/guest/result` | `{id, ok, result, error}`; body decoded as UTF-8 with optional BOM |
+| POST `/guest/blob/{name}` | upload a trace, inspection or screenshot into `var/blobs` |
+| GET `/guest/bundle.zip` | `LegacyUI.psm1`, `worker.ps1`, `dist/*.exe|*.config`, `tests/*.ps1` under `guest/` |
+| POST `/guest/dev/pairing` | open pairing for `minutes` (default 10, 1..30) |
+| POST `/guest/dev/exec` | `{command, timeout}` -> `{output}` |
+| POST `/guest/dev/update` | send current Windows files and restart the worker |
+
+**Pairing `/p`** (no token, so typeable by hand): answers **once** and only while pairing
+is open; returns a PowerShell bootstrap that sets process execution policy to Bypass, stops
+old workers / recorder / demo app, downloads the bundle with the token header (no proxy),
+expands it under `C:\apprentice`, writes `start-worker.cmd` (loops while the worker exits
+with code 42 = "restart me with new files") and starts it minimized. Closed -> 403 "Pairing
+is closed. On the host run: apprentice guest pair". The bootstrap carries the token, hence
+the one-shot window.
+
+### only_local middleware
+
+The service binds `0.0.0.0` so the VM can reach it, and the middleware refuses every
+client that is not on an allowed network (403 "This service only answers the local machine
+and its virtual machines."). Allowed: `127.0.0.0/8`; every network from `ifconfig` on an
+interface named `bridge1NN` or `vmnetN` (VMware Fusion host-only/NAT), computed from address
+and hex netmask; plus `APPRENTICE_ALLOW_NETS`. The test client host `testclient` is allowed.
+The network list also tells `guest pair`/`guest status` which host addresses Windows can
+dial (the host's own address on each VM network). Then, for `/guest/*`, the token header is
+checked (401).
+
+---
+
+## 6. MCP connector (`mcp_server.py`)
+
+A thin, deterministic stdio proxy over the running HTTP service (`127.0.0.1:<port>`). No
+model, no second path to the guest. Nothing but protocol may go to stdout (log to stderr).
+
+**Tools** (recomputed on every `tools/list`, so a new skill appears without restart):
+
+- one tool per skill: name = skill name, `inputSchema` = the skill's `json_schema`,
+  description = `describe_skill(spec)`;
+- `apprentice_review_queue`: no arguments; read-only list of `needs_review` records;
+  "do not try to resolve these yourself";
+- `apprentice_record`: `{id}` required; current state of one record;
+- `apprentice_answer`: `{id, press, always=false}`; relays a decision **a person** made
+  about the app's question. Refuses (as a normal result with a message) if the record has
+  no open question or `press` is not one of the offered buttons; otherwise POSTs
+  `retry {answer}`, waits up to 90 s, returns the outcome.
+
+All fixed tools have `additionalProperties: false`.
+
+**describe_skill** principles: title + description (each ending with a full stop); then a
+fixed sentence that the record is typed into the app's own screen so its own checks apply
+and it takes several seconds; then the meaning of each outcome (ok = confirmed, see message
+and reference; rejected = refused in the app's own words, do not retry unchanged;
+needs_review = waits for a person, do not guess or retry, report it; error = technical);
+then, if there are rules, "What the application was seen to do (each observed, with a
+recorded example):" and up to **12** lines `- <id>, <refused|asks a person|shows something
+else|stops>: <meaning, or the quoted app sentence>`. Kept under **1950 characters** (some
+hosts cut at about 2000 and the rules are at the end): the longest rule line is shortened
+by words with " ..." until it fits (lines are not cut below 80 chars).
+
+**Calling a skill tool**: first ask the service for the skill list (so a down service is
+reported as down; unknown tool -> error "Call tools/list ..."), then POST
+`/api/skills/<n>/run?wait=true&timeout=90`. **Result** (`summarize`): `{status, message,
+reference, record_id, [problems], [question, buttons], [mismatch {field,
+application_shows, record_says}], next}`. `next` is a plain instruction per status (ok:
+tell the reference; rejected: do not retry unchanged; needs_review: in the review queue, do
+not guess, plus "relay with apprentice_answer" when there is a question; error: report,
+do not retry blindly; queued/running: check later). `isError` is true **only** for
+`error` (rejected and needs_review are normal results). On error, if the worker is not
+connected, " The Windows worker is not connected ..." is appended. HTTP errors become "The
+service refused the request (HTTP n): <detail>"; unreachable -> "start it with
+`apprentice serve`"; timeouts (120 s client) -> "did not answer in time".
+
+`ask(settings, tool?, args?)` starts the server as a subprocess and talks to it over the
+real protocol with the SDK client: no tool -> the tool list; with a tool -> the parsed
+result. Used by `apprentice mcp --list` / `--call` / `make mcp-check`.
+
+Grok Build finds it through `.grok/config.toml`: `[mcp_servers.apprentice]` with
+`command = "uv"`, `args = ["run", "apprentice", "mcp"]`.
+
+---
+
+## 7. Command line (`apprentice ...`)
+
+| Command | Purpose |
+| --- | --- |
+| `serve [--port]` | uvicorn on `0.0.0.0:<port>`, log level warning |
+| `build` | `dotnet build -c Release` of `guest/legacy_app` and `guest/recorder` -> `guest/dist/*.exe` |
+| `guest pair` | open pairing (10 min) and print `irm http://<host>:<port>/p \| iex`, one line per VM network |
+| `guest update` | send the Windows files and restart the worker |
+| `guest exec "<ps>"` | run PowerShell in the worker, print its output |
+| `guest status` | worker connected?, screen user, host addresses, skills (do not paste its output publicly) |
+| `learn SKILL [--trace] [--example]` | rebuild a skill from a saved trace (defaults: the skill's own files); prints fields, steps, engine, notes |
+| `selftest [--no-deploy] [--style mouse\|keys\|hasty\|typos]` | end-to-end on the real guest (section 8) |
+| `mcp` | the stdio server; `--list` tools as an agent sees them (name, description, each property with required/optional and type or enum); `--call TOOL [json or file.json]` |
+| `connect SKILL` | for a caller: curl for `/run` with the example, `/batch`, OpenAPI URL, the MCP config line and tool name, outcomes, known rules |
+| `lab open [--reset]` | start the app (reset empties demo data) |
+| `lab look` | controls now: identity, type, label, value, disabled, options |
+| `lab shot` | screenshot saved under `var/lab/` |
+| `lab watch start NAME [--example f] \| stop \| cancel` | record a demonstration and learn it |
+| `lab person [--style tab\|mouse\|keys]` | a scripted person (`guest/tests/demo_human.ps1`) keys the example in; refused if the screen is in use and nobody is teaching |
+| `lab try SKILL [--set f=v ...] [--without f ...] [--reset] [--keep]` | send the example with changes (sandbox only). With changes, check fields are dropped; `--set` keeps strings as strings, otherwise parses JSON. A needs_review/error result is dismissed unless `--keep`; if the app was left blocked or errored it is reset first |
+| `lab research SKILL [--only FIELD]` | run the battery, stream each experiment's line, then print the rules |
+| `lab rules SKILL` | the rules with tried values, evidence record and meaning |
+| `lab rule SKILL --record ID --says "..." [--meaning] [--id] [--field]` | add or annotate a rule with evidence |
+| `lab describe SKILL [--title] [--description] [--set f="meaning"]` | change words only |
+
+All lab and guest commands go through the HTTP service (they exit with "The service is not
+running on port N ... Start it: apprentice serve" if it is down).
+
+---
+
+## 8. Selftest (`selftest.py`)
+
+Needs the service and a paired worker. Steps:
+
+1. **Worker**: connected? (else tells how to start/pair and exits 1); optionally sends the
+   current Windows files (`--no-deploy` skips); checks the worker runs in an interactive
+   session.
+2. **Teach**: clear jobs, reset app (waits up to 120 s for the screen to be free), teach
+   `selftest_invoice` with `data/example_record.json` while `demo_human.ps1` types it with
+   real input. Checks the 12 bindings (supplier_no Text1, supplier_name Text2, invoice_no
+   Text3, invoice_date Text4, net_amount Text5, gross_amount Text6, vat_rate Combo1,
+   payment_terms Combo2, cost_center Text7, iban Text8, description Text9, payment_block
+   Check1), success text contains "gebucht", first step `press`, last step `dialog`.
+3. **Replay** the example through `/run`: must be `ok` (time printed).
+4. **Bulk** `data/invoices.csv` via `/batch`, wait up to 300 s, compare each of 16 rows with
+   the expected (status, needle in message or problems): 7 x ok; rejected E012 (IBAN
+   checksum), E002 (unknown supplier), E013 (duplicate), E015 (supplier blocked);
+   needs_review "format" (03/12/2026 ambiguous), "NET14" (untaught code), "Brutto" (gross
+   mismatch), "W101" (approval-limit question), "Holzbau" (supplier number and name do not
+   belong together).
+5. **Review**: answer the first question with its first button and `always: true`; the
+   retried record must become `ok`.
+6. **Other ways of working**, each taught and replayed: `mouse` (clicks, picks from opened
+   lists), `keys` (F2, Tab, arrows, F10, Enter), `hasty` (5 ms keys, no pauses: types before
+   the recorder looked), `typos` (human speed, a typo per field corrected with Backspace).
+   Each must bind all 12 fields and replay `ok`.
+7. Pass: copy traces to `var/selftest/`, delete the test skills (host and guest copies),
+   clear jobs, reset app. Fail: keep `skills/selftest_*` for a look. Exit 0/1, prints
+   "SELFTEST PASSED" or "SELFTEST FAILED (n checks)".
+
+`--style X` runs only step 1 and that one way. The selftest **clears the record list** and
+the demo data; run the research battery afterwards to restore rule evidence.
+
+---
+
+## 9. The web page (`web/index.html`)
+
+Plain JS, polls `GET /api/state` and `GET /api/jobs?limit=400` every second (`tick`).
+Header pills: model ("reads screens with <model>" or "no model key: offline matcher") and
+worker (`user@computer` or "not connected" / "service unreachable").
+
+| Panel | Contents and buttons (route called) |
+| --- | --- |
+| 1 Teach | Open app / Reset app data (`POST /api/app/launch {reset}`); skill name; example record textarea (prefilled from `/api/samples`); Start watching (`/api/teach/start`, disabled without worker); while recording: banner, Stop - I am done (`/api/teach/stop`), Cancel (`/api/teach/cancel`) |
+| 2 What it learned | skill selector (`GET /api/skills/{name}`); Research the app (`POST /api/skills/{name}/research`) with a progress banner "experiment n of N ... answers kept"; title, window, engine, model summary; table Incoming field / Screen field (label + AutomationId) / Conversion (badges: optional, cross-check, source if not demonstrated) / Meaning; steps line; "Done when the app says"; taught answers; notes; rules table (outcome, app's words + meaning, what was tried; a row opens its evidence record); tabs Script (run.ps1), Contract (skill.json), API (curl, OpenAPI link, `/docs`, schema) |
+| 3 Use it | one record textarea (prefilled from the contract's examples) -> Send record (`POST /run?wait=false`); many records (CSV or JSON array, or a file) -> Send batch (`POST /batch`) |
+| Records | status chips with counts (click filters), table with the first 5 record columns, message, reference; Clear list (`POST /api/jobs/clear`, confirm); paused banner with Resume (`POST /api/queue/resume`) |
+| Detail side panel | outcome, stage sentence (intake = stopped before the app; app = entered through the screen), attempt number, message, problems. For needs_review/rejected/error: the app's question with one button per offered answer + "Always answer this way" (`retry {answer}`); for unmapped/option problems a drop-down of options + Remember and enter (`retry {mapping}`); a cross-check mismatch sentence (app shows X, record says Y); editable record + Enter again (`retry {record}`) and Dismiss (`/dismiss`). Then typed values, screenshot, script log, record as received. It does not re-render while unchanged, so typing is not wiped |
+
+Status labels shown: done, rejected by app, needs a person, error, entering, queued, dismissed.
+
+---
+
+## 10. What the test suite covered (re-test these)
+
+No VM needed: `tests/fake_guest.py` imitates the worker over the real GuestLink (polls,
+resolves) and the demo app's rules (IBAN mod-97, supplier master, duplicates, approval
+question, gross mismatch) and counts commands in flight. `tests/fixture_trace.py` is a
+hand-built trace in the recorder format (Neu, fill form, Buchen, confirm dialog). The LLM
+tests run a fake OpenAI-compatible HTTP server.
+
+| Area | Tests |
+| --- | --- |
+| understand (fixture trace) | every typed field bound to the right incoming field; labels from the screen; formats learned; lookup generalised only where evident; app-filled fields become cross-checks; untouched check box still bound; steps follow the demonstration; success is the app's confirmation; prepare of a clean record; six unclear records go to a person before the app (date `03/12/2026`, code `NET14`, amount `1.234,50`, empty cost_center, unknown field, bool `maybe`); CSV strings work like JSON values; script plain and ordered; without example the schema comes from the screen; json_schema; helpers; amount grouped with a non-breaking space; half-taught task never reported done; words and traces cannot put code into the script |
+| real traces (5 recordings: tab, mouse, keys, hasty, typos) | every field bound; steps follow the demonstration; confirmation dialog and its button learned; success is the status line; example passes its own contract and compiles |
+| service (fake guest) | teaching writes contract and script; clean record entered and confirmed; app's rejection reported in its words; unclear record never reaches the app; a person teaches an unknown code once; app question goes to a person and the answer can be kept; bulk and API share one serial queue (never more than one command in flight); HTTP surface |
+| llm | a good answer is merged under the rules; non-JSON answer changes nothing; wrong shape changes nothing; slow model is given up on; no network shows at once; without a key the model is not called |
+| research | battery changes one typed value at a time; every experiment still fits the contract; a rule is the app's sentence with evidence; accepted or intake-stopped record is no rule; newer observation replaces old and keeps a written meaning; a proposed rule must quote a record that reached the app; experiments find refusals and leave nothing behind; rules survive a rebuild and get a meaning only with evidence; refused on a non-test copy; only a listed test copy may be experimented on |
+| mcp | tool list has the skill with its schema plus the three fixed tools; description explains outcomes and lists rules; at most 12 rules; stays short enough; no rules section without rules; ok returns reference; rejected is a normal result; needs_review carries buttons; cross-check mismatch names both values; error marked as error; error mentions a disconnected worker; refused record reported with reason; unknown tool is an error; service down tells to start it; review queue lists only waiting records; record shows one and reports an unknown one; answer relays the choice and returns the outcome; answer refuses an unoffered button; answer refuses without an open question; end to end through the SDK over stdio |
+
+The page's JavaScript was never tested automatically: click through the demo order in
+`docs/PLAN.md` by hand after a change. The real-trace tests depend on recordings made with
+the old recorder; they have to be recorded again with the new one.

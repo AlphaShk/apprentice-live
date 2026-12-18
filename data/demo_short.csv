@@ -1,0 +1,7 @@
+supplier_no,supplier_name,invoice_no,invoice_date,net_amount,vat_rate,gross_amount,payment_terms,cost_center,iban,payment_block,description,currency
+4712,Elektro Novak KG,EN-88213,2026-12-01,420.00,20,504.00,NET30,4200,AT483200000012345864,false,Verkabelung Serverraum,EUR
+4712,Elektro Novak KG,EN-88240,2026-12-08,310.00,20,372.00,NET30,4200,AT483200000012345865,false,Leuchtmittel,EUR
+4712,Elektro Novak KG,EN-88213,2026-12-01,420.00,20,504.00,NET30,4200,AT483200000012345864,false,Doppelt gesendet,EUR
+4720,Papier & Druck Wien,PD-2026-0431,03/12/2026,75.50,20,90.60,NET30,1000,DE89370400440532013000,false,Toner,EUR
+4750,Bäckerei Schuster,BS-1211,2026-12-10,48.00,10,52.80,NET14,2000,AT611904300234573201,false,Jause Workshop,EUR
+4733,Alpen Logistik AG,AL-55090,2026-12-11,12500.00,20,15000.00,NET30,3100,AT483200000012345864,false,Sondertransport,EUR

@@ -1,0 +1,23 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# runtime state
+var/
+*.sqlite
+*.sqlite-*
+dist/
+.DS_Store
+
+# dotnet build output
+obj/
+
+# skills the self-test teaches itself
+skills/selftest_*/
