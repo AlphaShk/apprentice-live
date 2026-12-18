@@ -161,6 +161,15 @@ another laptop. Issue text becomes public with the repository: no addresses, acc
 keys or tokens in it. Never paste the output of `guest status`, `guest exec` or the selftest
 verbatim: it shows the Windows account, the computer's name and the host's addresses.
 
+Work goes in through a pull request whose description starts `Closes #<n>` (the template
+does this; write `Refs #<n>` when the issue stays open, as for a `needs-vm` check), or by a
+direct push whose issue is then commented and closed by hand as above. CI (`.github/workflows/ci.yml`)
+runs `make test` and two hygiene checks (no home folder paths in committed files, guest
+PowerShell ASCII-only) on every push to main and every pull request. A red CI on main is
+fixed before anything else is merged. The board moves cards by itself: an added issue goes
+to Todo, a linked pull request moves it to In progress, closing or merging moves it to Done.
+`scripts/board.sh <n> "Waiting for VM"` is still the way to set that column.
+
 ## Workstream ownership on hackathon day
 
 See `docs/PLAN.md`. To avoid merge conflicts, one owner per area:

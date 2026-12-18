@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: make setup
+      - run: make test
+
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # A name must follow the slash, so a path built from a variable (a dscl
+      # record in scripts/share-setup.sh) and this pattern itself do not match.
+      - name: No home paths in committed files
+        run: |
+          hits=$(git ls-files -z | xargs -0 grep -nHIE '/(Users|home)/[A-Za-z0-9._-]' || true)
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "These committed files contain a home folder path. Remove it."
+            exit 1
+          fi
+      # Windows PowerShell 5.1 reads a file without a BOM as ANSI. Generated
+      # scripts under skills/ carry a UTF-8 BOM on purpose and are not checked.
+      - name: Guest PowerShell is ASCII-only
+        run: |
+          hits=$(git ls-files -z 'guest/*.ps1' 'guest/*.psm1' | LC_ALL=C xargs -0 -r grep -nHaP '[^\x00-\x7F]' || true)
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "These guest scripts contain characters outside ASCII. Windows PowerShell 5.1 would misread them."
+            exit 1
+          fi
