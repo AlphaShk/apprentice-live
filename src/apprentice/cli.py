@@ -89,6 +89,14 @@ def main(argv: list[str] | None = None) -> None:
     describe_parser.add_argument("--description", default=None)
     describe_parser.add_argument("--set", action="append", default=[], metavar='FIELD="meaning"')
 
+    selftest_parser = sub.add_parser(
+        "selftest", help="scripted people teach, replay, bulk and review on the real guest"
+    )
+    selftest_parser.add_argument("--no-deploy", action="store_true")
+    selftest_parser.add_argument(
+        "--style", choices=["tab", "mouse", "keys", "hasty", "typos"], default=None
+    )
+
     args = parser.parse_args(argv)
     if args.command == "mcp":
         raise SystemExit(mcp_command(args))
@@ -103,6 +111,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(build())
     if args.command == "learn":
         raise SystemExit(learn_skill(args))
+    if args.command == "selftest":
+        from apprentice import selftest
+
+        raise SystemExit(selftest.run(deploy=not args.no_deploy, style=args.style))
     if args.guest_command == "pair":
         raise SystemExit(guest_pair())
     if args.guest_command == "update":
