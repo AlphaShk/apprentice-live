@@ -221,20 +221,24 @@ PAGE = """<!DOCTYPE html>
 <meta name="referrer" content="no-referrer">
 <title>Apprentice calls</title>
 <style>
- body{font:16px/1.4 system-ui,sans-serif;margin:0;background:#f4f4f2;color:#1b1b1b}
- header{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:#1b1b1b;color:#fff}
- header h1{font-size:18px;margin:0}
- button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer}
- #problems{margin:12px 22px;color:#8a1c00}
+ :root{color-scheme:dark}
+ body{font:400 16px/1.4 "Onest",ui-sans-serif,system-ui,sans-serif;margin:0;background:#0d0d0f;color:#ededed}
+ header{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:#161618;color:#ededed;border-bottom:1px solid rgba(237,237,237,.1)}
+ header h1{font-size:18px;font-weight:500;margin:0}
+ button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid rgba(237,237,237,.2);background:transparent;color:#ededed;cursor:pointer}
+ #sound{font-weight:500;border-radius:999px;border-color:#ededed;background:#ededed;color:#0d0d0f}
+ #sound:hover:not(:disabled){background:#d4d4d4;border-color:#d4d4d4}
+ #sound:disabled{opacity:.6;cursor:default}
+ #problems{margin:12px 22px;color:#f87171}
  main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;padding:18px 22px}
- section{background:#fff;border-radius:10px;padding:18px 20px;box-shadow:0 1px 3px #0002}
- h2{margin:0 0 2px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:#666}
- .count{font-size:28px;font-weight:600;margin:4px 0}
- .status{color:#444}
- ul{padding-left:18px;margin:8px 0;color:#333}
- img{display:block;width:min(360px,100%);height:auto;margin:12px 0;image-rendering:pixelated}
- .offer a{font-weight:600}
- .ringing{outline:4px solid #e2a400}
+ section{background:#161618;border:1px solid rgba(237,237,237,.1);border-radius:10px;padding:18px 20px}
+ h2{margin:0 0 2px;font-size:14px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;color:rgba(237,237,237,.6)}
+ .count{font-size:28px;font-weight:500;margin:4px 0}
+ .status{color:rgba(237,237,237,.6)}
+ ul{padding-left:18px;margin:8px 0;color:#ededed}
+ img{display:block;box-sizing:border-box;width:min(360px,100%);height:auto;margin:12px 0;padding:12px;background:#fff;border-radius:8px;image-rendering:pixelated}
+ .offer a{font-weight:500;color:#7cb7ff}
+ .ringing{outline:4px solid #fbbf24}
 </style></head><body>
 <header><h1>Apprentice calls</h1><button id="sound">Turn on the ring</button></header>
 <div id="problems"></div>
