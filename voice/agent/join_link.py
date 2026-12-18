@@ -27,8 +27,21 @@ def load_env() -> None:
     load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
-def make_link(room: str, identity: str, agent_name: str, ttl_minutes: int = 15) -> str:
-    """Return a LiveKit Meet URL that joins `room` and dispatches `agent_name`."""
+def make_link(
+    room: str,
+    identity: str,
+    agent_name: str,
+    ttl_minutes: int = 15,
+    *,
+    metadata: str = "",
+    departure_timeout: int = 0,
+) -> str:
+    """Return a LiveKit Meet URL that joins `room` and dispatches `agent_name`.
+
+    `metadata` becomes the room's metadata and the agent's job metadata, so the agent knows
+    what the room is for. `departure_timeout` closes the room that many seconds after the
+    last person left; 0 keeps LiveKit's default.
+    """
     url, api_key, api_secret = _livekit_settings()
     if ttl_minutes <= 0:
         raise RuntimeError("A join link needs a positive lifetime in minutes.")
@@ -38,7 +51,11 @@ def make_link(room: str, identity: str, agent_name: str, ttl_minutes: int = 15) 
         .with_name(identity)
         .with_grants(VideoGrants(room_join=True, room=room))
         .with_room_config(
-            RoomConfiguration(agents=[RoomAgentDispatch(agent_name=agent_name)])
+            RoomConfiguration(
+                metadata=metadata,
+                departure_timeout=departure_timeout,
+                agents=[RoomAgentDispatch(agent_name=agent_name, metadata=metadata)],
+            )
         )
         .with_ttl(timedelta(minutes=ttl_minutes))
         .to_jwt()

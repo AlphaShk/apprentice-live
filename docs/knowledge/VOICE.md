@@ -58,6 +58,17 @@ agent `apprentice-expert` or `apprentice-submitter`. The room's metadata carries
 ids. Links live 15 minutes and are never logged or written to a file. A case is not
 offered again within 10 minutes. If nobody joins, the case stays on the review page,
 logged, with no retry loop. One room at a time; it is closed when its cases are done.
+Built in `voice/agent/rooms.py` (the logic, no network) and `voice/agent/join_page.py`
+(the page at `http://127.0.0.1:8771`, `JOIN_PORT`); how to run it is in
+`voice/agent/README.md`. Decided while building it: a room takes at most 12 cases, so the
+QR code stays scannable; it closes 10 seconds after its last case is done or when the
+person has left; a link nobody used is logged to the call log as an `end` with reason
+`nobody joined`, and its cases are not offered again while they stay open. The agent finds
+the case ids in its job metadata, `{"route": ..., "cases": [...]}`, the same as the room's.
+Learned on 18 December: with the computer's clock an hour behind, LiveKit refused every
+join link as an invalid token, the room stayed empty and no agent came; the server API still
+worked, its tokens live 6 hours. The page now warns at start when its clock is more than a
+minute off LiveKit's. Sync the VM laptop's clock before the demo.
 Secrets are only in the root `.env`: `MAZED_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`,
 `LIVEKIT_API_SECRET` and `APPRENTICE_VOICE_KEY`.
 
