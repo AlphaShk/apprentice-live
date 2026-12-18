@@ -1,0 +1,21 @@
+CustomerRef,Company,Expected outcome,Caught by,Reason,Expected Cust. No.
+ACQ-0001,Keller Präzisionsteile GmbH,SAVED,,,10423
+ACQ-0002,Lumière Emballages SARL,SAVED,,,10424
+ACQ-0003,Rossi Componenti S.r.l.,SAVED,,,10425
+ACQ-0004,Van Dijk Verpakkingen B.V.,SAVED (auto-fixed),Agent,"Country ""Holland"" mapped to Netherlands; note it in the log",10426
+ACQ-0005,Hofbauer Maschinenbau GmbH,SAVED,,,10427
+ACQ-0006,Nordkap Industri AB,SAVED,,,10428
+ACQ-0007,Brennholz Logistik GmbH,REVIEW,Agent (before entry),VAT DE12345678 has 8 digits; German VAT needs DE + 9 digits (app would raise Error 4711),
+ACQ-0008,Kowalczyk Transport Sp. z o.o.,SAVED,,,10429
+ACQ-0009,Castellano Suministros S.L.,SAVED,,,10430
+ACQ-0010,Weber & Söhne KG,REVIEW,App pop-up,Error E-1023: already exists as customer 10415,
+ACQ-0011,Dvořák Strojírny s.r.o.,SAVED,,,10431
+ACQ-0012,Brightwater Supplies Ltd,REVIEW,Agent (before entry),"Date 03/04/2021 is ambiguous (3 April or 4 March?); file otherwise uses ISO dates. UK convention suggests 3 April",
+ACQ-0013,O'Sullivan Fittings Ltd,SAVED,,,10432
+ACQ-0014,Vermeulen Techniek BV,SAVED,,,10433
+ACQ-0015,Fjord Marine ApS,REVIEW,Agent (before entry),"Terms ""45 days"" has no Pmt. Terms option (only N14, N30, N60, PIA)",
+ACQ-0016,Atelier Moreau SAS,SAVED,,"Terms ""prepaid"" maps to PIA, credit limit 0",10434
+ACQ-0017,Sartori Alimentari S.p.A.,SAVED,,,10435
+ACQ-0018,Lindqvist Verktyg AB,REVIEW,App pop-up,W-0815: credit limit 75000 exceeds the 50000 authority; supervisor approval needed,
+ACQ-0019,Novák Elektro s.r.o.,SAVED,,Tax exempt = yes (Billing tab checkbox),10436
+ACQ-0020,Ruiz Embalajes S.A.,SAVED,,,10437

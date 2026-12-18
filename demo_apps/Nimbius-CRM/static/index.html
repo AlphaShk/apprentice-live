@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimbus CRM</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root {
+  --ink: #171a21; --ink-2: #555c6b; --ink-3: #737a89;
+  --line: #e6e8ed; --line-soft: #eff1f4; --canvas: #fff; --side: #f6f7f9; --hover: #f7f8fa;
+  --brand: #3257d6; --brand-soft: #e9eefc; --brand-ink: #2746b3;
+  --green: #1f8a5b; --red: #c0392f;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid; grid-template-columns: 236px minmax(0, 1fr); overflow: hidden;
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, p, dl, dd { margin: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+svg { flex: none; }
+
+/* Sidebar */
+.side { background: var(--side); border-right: 1px solid var(--line); padding: 20px 12px; display: flex; flex-direction: column; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 24px; font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
+.side nav { display: grid; gap: 2px; }
+.side a { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 7px; color: var(--ink-2); text-decoration: none; font-weight: 500; }
+.side a:hover { background: #edeff3; color: var(--ink); }
+.side a[aria-current] { background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(23 26 33 / .05); }
+.side a[aria-current] svg { color: var(--brand); }
+.status { margin-top: auto; display: flex; align-items: center; gap: 9px; padding: 8px 10px; color: var(--ink-3); font-size: 13.5px; }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.status.off i { background: var(--red); }
+
+/* Accounts */
+main { min-width: 0; height: 100vh; overflow: hidden; }
+.accounts { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 344px; }
+.work { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.head { padding: 26px 32px 0; }
+h1 { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25; }
+.bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 20px 0 22px; }
+.stats { display: flex; }
+.stats div { padding-right: 36px; }
+.stats div + div { padding-left: 36px; border-left: 1px solid var(--line); }
+.stats dt { color: var(--ink-2); font-size: 14px; }
+.stats dd { font-size: 32px; font-weight: 600; letter-spacing: -.025em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stats dd.bump { animation: bump .6s var(--ease); }
+@keyframes bump { 0% { color: var(--brand); transform: translateY(4px); } 60% { color: var(--brand); } }
+.search { position: relative; width: 320px; }
+.search svg { position: absolute; left: 11px; top: 10px; color: var(--ink-3); pointer-events: none; }
+.search input { width: 100%; height: 38px; padding: 0 12px 0 36px; border: 1px solid #d5d9e0; border-radius: 8px; background: #fff; }
+.search input::placeholder { color: var(--ink-3); }
+.search input:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
+
+.table { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; border-top: 1px solid var(--line); }
+.row {
+  display: grid; align-items: center; column-gap: 20px; padding: 0 20px 0 32px; min-width: 1060px;
+  grid-template-columns: minmax(250px, 2.2fr) 84px minmax(150px, 1fr) 84px 130px 108px 64px 100px;
+}
+.row > :nth-child(6) { padding-left: 20px; }
+.thead { position: sticky; top: 0; z-index: 1; height: 38px; background: #fbfbfc; box-shadow: 0 1px 0 var(--line); color: var(--ink-2); font-size: 13.5px; font-weight: 500; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.clip { overflow: hidden; }
+.tbody .row { height: 58px; box-shadow: inset 0 -1px 0 var(--line-soft); cursor: pointer; }
+.tbody .row:hover, .tbody .row.open { background: var(--hover); }
+.tbody .row:focus-visible { outline-offset: -2px; }
+.name { min-width: 0; }
+.name b, .name span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name b { font-weight: 600; letter-spacing: -.005em; }
+.name span { color: var(--ink-3); font-size: 13.5px; line-height: 1.35; }
+.country { display: inline-flex; align-items: center; gap: 9px; }
+.flag { width: 22px; height: 15px; border-radius: 2.5px; display: block; box-shadow: 0 0 0 1px rgb(23 26 33 / .12); overflow: hidden; }
+.vat { font-family: var(--mono); font-size: 13.5px; }
+.muted { color: var(--ink-3); }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 13px; line-height: 20px; font-weight: 500; background: #eff1f4; color: #454c5a; font-variant-numeric: tabular-nums; }
+.badge.api { background: var(--brand-soft); color: var(--brand-ink); }
+.when { color: var(--ink-2); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* New rows open up, slide in and fade from a tint */
+.row.new { animation: open .45s var(--ease) both, tint 3.5s ease-out both; }
+.row.new > * { animation: drop .5s var(--ease) both; }
+@keyframes open { from { height: 0; } to { height: 58px; } }
+@keyframes tint { 0%, 35% { background-color: #dfe7fd; } to { background-color: transparent; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-18px); } }
+
+.empty { display: grid; justify-items: center; align-content: center; gap: 6px; text-align: center; padding: 96px 24px; color: var(--ink-2); }
+.empty svg { color: #a9b0bd; margin-bottom: 10px; }
+.empty h2 { font-size: 17px; font-weight: 600; color: var(--ink); }
+.empty p { max-width: 44ch; }
+.blank .empty { height: calc(100vh - 120px); padding: 0; }
+
+/* Activity */
+.activity { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.activity h2 { padding: 30px 24px 16px; font-size: 16px; font-weight: 600; }
+.feed { list-style: none; margin: 0; padding: 0 24px 24px; overflow-y: auto; flex: 1; scrollbar-width: thin; }
+.feed li { position: relative; padding: 0 0 20px 24px; font-size: 14px; }
+.feed li::before { content: ""; position: absolute; left: 1px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: #c3c8d2; }
+.feed li.api::before { background: var(--brand); }
+.feed li::after { content: ""; position: absolute; left: 5px; top: 20px; bottom: -2px; width: 1px; background: var(--line); }
+.feed li:last-child::after { display: none; }
+.feed .what { display: flex; justify-content: space-between; gap: 12px; color: var(--ink-2); }
+.feed b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.feed .ref { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.feed li.new { animation: feedin .5s var(--ease) both; }
+@keyframes feedin { from { opacity: 0; transform: translateY(-16px); } }
+
+/* Drawer */
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 500px; max-width: 100vw; background: #fff; z-index: 5; display: flex; flex-direction: column;
+  border-left: 1px solid var(--line); box-shadow: -16px 0 48px rgb(23 26 33 / .12);
+  transform: translateX(105%); visibility: hidden; transition: transform .28s var(--ease), visibility 0s .28s;
+}
+.drawer.show { transform: none; visibility: visible; transition: transform .28s var(--ease); }
+.drawer header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 26px 28px 20px; border-bottom: 1px solid var(--line); }
+.drawer header h2 { font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.3; overflow-wrap: anywhere; }
+.drawer header p { color: var(--ink-2); margin-top: 4px; }
+.icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 0; border-radius: 7px; background: none; color: var(--ink-2); }
+.icon:hover { background: #eff1f4; color: var(--ink); }
+.fields { overflow-y: auto; padding: 4px 28px 28px; }
+.fields h3 { font-size: 15px; font-weight: 600; padding: 20px 0 6px; }
+.fields dl + h3 { border-top: 1px solid var(--line-soft); margin-top: 14px; }
+.fields dl { display: grid; grid-template-columns: 158px minmax(0, 1fr); }
+.fields dt, .fields dd { padding: 5px 0; }
+.fields dt { color: var(--ink-2); }
+.fields dd { overflow-wrap: anywhere; }
+
+/* Settings */
+.page { padding: 26px 32px; height: 100%; overflow-y: auto; }
+.setting { display: grid; grid-template-columns: 300px minmax(0, 520px); gap: 48px; padding: 28px 0; border-bottom: 1px solid var(--line); }
+.setting:last-child { border: 0; }
+.setting h2 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+.setting p { color: var(--ink-2); }
+.field { display: grid; gap: 6px; margin-bottom: 18px; }
+.field:last-child { margin-bottom: 0; }
+.field label { font-weight: 500; font-size: 14px; }
+.copy { display: flex; gap: 8px; }
+.copy input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid #d5d9e0; border-radius: 8px; background: var(--side); font-family: var(--mono); font-size: 14px; }
+.btn { height: 38px; padding: 0 16px; border-radius: 8px; border: 1px solid #d5d9e0; background: #fff; font-weight: 500; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn.danger { color: var(--red); }
+.btn.danger.solid { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger.solid:hover { background: #a93027; }
+.setting a { color: var(--brand-ink); }
+
+dialog { border: 0; border-radius: 12px; padding: 24px; width: 420px; color: inherit; box-shadow: 0 24px 64px rgb(23 26 33 / .28); }
+dialog::backdrop { background: rgb(23 26 33 / .32); }
+dialog h2 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+dialog p { color: var(--ink-2); }
+dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 28px; z-index: 9; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 9px;
+  background: #22262f; color: #fff; font-size: 14.5px; box-shadow: 0 10px 30px rgb(23 26 33 / .25);
+  opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity .2s, transform .25s var(--ease);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #58c792; }
+.toast.error::before { background: #ff8278; }
+
+@media (max-width: 1300px) { .accounts { grid-template-columns: minmax(0, 1fr); } .activity { display: none; } }
+@media (max-width: 860px) {
+  body { grid-template-columns: 64px minmax(0, 1fr); }
+  .brand span, .side a span, .status span { display: none; }
+  .head, .page { padding-inline: 16px; }
+  .bar { flex-wrap: wrap; }
+  .stats div { padding-right: 18px; } .stats div + div { padding-left: 18px; }
+  .row { padding-left: 16px; }
+  .setting { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body>
+
+<aside class="side">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path fill="#3257d6" d="M9 26a7 7 0 0 1-1.300-13.900A9 9 0 0 1 24.600 11 7.600 7.600 0 0 1 23.500 26Z"/><path fill="none" stroke="#fff" stroke-width="2.400" stroke-linecap="round" d="M10 20.500h8M14 16h7.500"/></svg>
+    <span>Nimbus CRM</span>
+  </div>
+  <nav aria-label="Main" id="nav"></nav>
+  <div class="status" id="status" role="status"><i></i><span>Connecting</span></div>
+</aside>
+
+<main>
+  <section class="accounts" id="page-accounts">
+    <div class="work">
+      <div class="head">
+        <h1>Accounts</h1>
+        <div class="bar">
+          <dl class="stats">
+            <div><dt>Total accounts</dt><dd id="n-total">–</dd></div>
+            <div><dt>Added today</dt><dd id="n-today">–</dd></div>
+            <div><dt>Via API</dt><dd id="n-api">–</dd></div>
+          </dl>
+          <div class="search">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="m12 12 3.500 3.500"/></svg>
+            <input id="q" type="search" placeholder="Search accounts" aria-label="Search accounts" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+      </div>
+      <div class="table" role="table" aria-label="Accounts">
+        <div class="row thead" role="row">
+          <div role="columnheader">Account</div><div role="columnheader">Country</div><div role="columnheader">VAT ID</div>
+          <div role="columnheader">Terms</div><div role="columnheader" class="num">Credit limit</div><div role="columnheader">ERP ID</div>
+          <div role="columnheader">Source</div><div role="columnheader">Created</div>
+        </div>
+        <div class="tbody" role="rowgroup" id="rows"></div>
+        <div class="empty" id="empty" hidden></div>
+      </div>
+    </div>
+    <aside class="activity" aria-label="Activity"><h2>Activity</h2><ol class="feed" id="feed"></ol></aside>
+  </section>
+
+  <section class="page blank" id="page-blank" hidden><h1></h1><div class="empty"></div></section>
+
+  <section class="page" id="page-settings" hidden>
+    <h1>Settings</h1>
+    <div class="setting">
+      <div><h2>API access</h2><p>Send the key in the X-API-Key header. See the <a href="/docs" target="_blank" rel="noopener">API documentation</a> for all endpoints.</p></div>
+      <div>
+        <div class="field"><label for="key">API key</label><div class="copy"><input id="key" readonly value="__API_KEY__"><button class="btn" data-copy="key">Copy</button></div></div>
+        <div class="field"><label for="base">Base URL</label><div class="copy"><input id="base" readonly><button class="btn" data-copy="base">Copy</button></div></div>
+        <div class="field"><label for="spec">OpenAPI spec</label><div class="copy"><input id="spec" readonly><button class="btn" data-copy="spec">Copy</button></div></div>
+      </div>
+    </div>
+    <div class="setting">
+      <div><h2>Demo data</h2><p>Deletes all accounts and restores the 5 original ones.</p></div>
+      <div><button class="btn danger" id="reset">Reset demo data</button></div>
+    </div>
+  </section>
+</main>
+
+<aside class="drawer" id="drawer" role="dialog" aria-labelledby="d-name" inert>
+  <header>
+    <div><h2 id="d-name"></h2><p id="d-sub"></p></div>
+    <button class="icon" id="d-close" aria-label="Close"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" aria-hidden="true"><path d="m4 4 10 10M14 4 4 14"/></svg></button>
+  </header>
+  <div class="fields" id="d-fields"></div>
+</aside>
+
+<dialog id="confirm" aria-labelledby="c-title">
+  <h2 id="c-title">Reset demo data?</h2>
+  <p>All accounts are deleted and the 5 original ones are restored. This can't be undone.</p>
+  <div><button class="btn" id="c-no">Cancel</button><button class="btn danger solid" id="c-yes">Reset demo data</button></div>
+</dialog>
+<div class="toast" id="toast" role="alert"></div>
+
+<script>
+"use strict";
+const API_KEY = "__API_KEY__";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+/* ---------- navigation ---------- */
+const icon = d => `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const PAGES = {
+  accounts: ["Accounts", '<path d="M3 15.500v-12h7v12M10 7.500h5v8M1.500 15.500h15M5.500 6.500h2M5.500 9.500h2M5.500 12.500h2"/>'],
+  contacts: ["Contacts", '<circle cx="9" cy="6" r="3"/><path d="M3 15.500c.5-3.500 3-5 6-5s5.500 1.500 6 5"/>', "No contacts yet", "People you add will show up here, linked to their account."],
+  deals: ["Deals", '<path d="M2.500 3.500h3.500v11H2.500zM7.300 3.500h3.500v7.500H7.300zM12 3.500h3.500v4.500H12z"/>', "No deals yet", "Open opportunities will show up here, sorted by stage."],
+  reports: ["Reports", '<path d="M2.500 2.500v13h13M6 12.500v-3M9.500 12.500v-7M13 12.500v-5"/>', "No reports yet", "Saved reports on accounts and deals will show up here."],
+  settings: ["Settings", '<path d="M2.500 5.500h7M13.500 5.500h2M2.500 12.500h2M8.500 12.500h7"/><circle cx="11.500" cy="5.500" r="2"/><circle cx="6.500" cy="12.500" r="2"/>'],
+};
+$("nav").innerHTML = Object.entries(PAGES).map(([k, p]) => `<a href="#${k}" title="${p[0]}">${icon(p[1])}<span>${p[0]}</span></a>`).join("");
+
+function route() {
+  const key = location.hash.slice(1) in PAGES ? location.hash.slice(1) : "accounts";
+  const page = PAGES[key];
+  for (const a of $("nav").children) a.hash === "#" + key ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  $("page-accounts").hidden = key !== "accounts";
+  $("page-settings").hidden = key !== "settings";
+  const blank = $("page-blank");
+  blank.hidden = !page[2];
+  if (page[2]) {
+    blank.querySelector("h1").textContent = page[0];
+    blank.querySelector(".empty").innerHTML = `${icon(page[1]).replace('width="18" height="18"', 'width="40" height="40"').replace("1.500", "1")}<h2>${page[2]}</h2><p>${page[3]}</p>`;
+  }
+  document.title = `${page[0]} · Nimbus CRM`;
+  closeDrawer();
+}
+
+/* ---------- formatting ---------- */
+// Windows has no flag emoji (it shows the letters instead), so flags are drawn as SVG.
+const rect = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+const vert = (a, b, c) => rect(0, 0, 10, 20, a) + rect(10, 0, 10, 20, b) + rect(20, 0, 10, 20, c);
+const horiz = (...cs) => cs.map((c, i) => rect(0, i * 20 / cs.length, 30, 20 / cs.length + .1, c)).join("");
+const cross = (bg, outer, inner) => rect(0, 0, 30, 20, bg) + rect(8, 0, 5, 20, outer) + rect(0, 7.5, 30, 5, outer) + (inner ? rect(9.25, 0, 2.5, 20, inner) + rect(0, 8.75, 30, 2.5, inner) : "");
+const FLAGS = {
+  AT: horiz("#d8283a", "#fff", "#d8283a"), BE: vert("#1c1c1c", "#fad643", "#e0353f"),
+  BG: horiz("#fff", "#1a9a6c", "#d23c2a"), CH: rect(0, 0, 30, 20, "#d8232a") + rect(13, 4, 4, 12, "#fff") + rect(9, 8, 12, 4, "#fff"),
+  CZ: horiz("#fff", "#d7213a") + '<path d="M0 0 15 10 0 20Z" fill="#1c4f8c"/>', DE: horiz("#1c1c1c", "#dc1f26", "#f9cb16"),
+  DK: rect(0, 0, 30, 20, "#c8203a") + rect(9, 0, 3, 20, "#fff") + rect(0, 8.5, 30, 3, "#fff"),
+  EE: horiz("#2a7fc4", "#1c1c1c", "#fff"), ES: rect(0, 0, 30, 20, "#c5202c") + rect(0, 5, 30, 10, "#f7c21a"),
+  FI: cross("#fff", "#1b4a8f"), FR: vert("#21458f", "#fff", "#e2373f"),
+  GB: rect(0, 0, 30, 20, "#1d3474") + '<path d="M0 0 30 20M30 0 0 20" stroke="#fff" stroke-width="4"/><path d="M0 0 30 20M30 0 0 20" stroke="#cf2033" stroke-width="1.500"/><path d="M15 0v20M0 10h30" stroke="#fff" stroke-width="6.500"/><path d="M15 0v20M0 10h30" stroke="#cf2033" stroke-width="3.800"/>',
+  HU: horiz("#c9343f", "#fff", "#3f7a55"), IE: vert("#1d9a62", "#fff", "#f58a3c"), IT: vert("#1f9150", "#fff", "#cd2f3c"),
+  LT: horiz("#f7ba22", "#1c7547", "#bf2d33"), LU: horiz("#e5323e", "#fff", "#2ba5dc"), LV: rect(0, 0, 30, 20, "#97303a") + rect(0, 8, 30, 4, "#fff"),
+  NL: horiz("#ac2030", "#fff", "#24478a"), NO: cross("#b9203a", "#fff", "#12295c"), PL: horiz("#fff", "#d72444"),
+  PT: rect(0, 0, 30, 20, "#d8232a") + rect(0, 0, 12, 20, "#1f7042") + '<circle cx="12" cy="10" r="3.500" fill="#f7d117"/>',
+  RO: vert("#1f3f87", "#f9cf1d", "#cb2030"), SE: rect(0, 0, 30, 20, "#1a659f") + rect(8.5, 0, 4, 20, "#fbcb17") + rect(0, 8, 30, 4, "#fbcb17"),
+};
+const flag = c => FLAGS[c] ? `<svg class="flag" viewBox="0 0 30 20" preserveAspectRatio="none" aria-hidden="true">${FLAGS[c]}</svg>` : "";
+const regions = new Intl.DisplayNames(["en"], { type: "region" });
+const terms = d => d === 0 ? "Prepaid" : `Net ${d}`;
+const money = c => new Intl.NumberFormat("en-US", { style: "currency", currency: c.currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(c.amount);
+const day = iso => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(iso + "T00:00:00Z"));
+
+let clockOffset = 0; // server time minus this computer's time, so "just now" is right on any laptop
+const serverNow = () => Date.now() + clockOffset;
+function ago(iso) {
+  const s = Math.max(0, (serverNow() - Date.parse(iso)) / 1000);
+  if (s < 5) return "just now";
+  if (s < 60) return `${Math.floor(s)}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+/* ---------- list, counters and activity ---------- */
+let accounts = [], snapshot = null, query = "", openKey = null;
+const rowEls = new Map(), feedEls = new Map();
+// IDs start over after a reset, so the creation time is part of the identity.
+const keyOf = a => a.id + a.createdAt;
+const FEED_LIMIT = 60;
+
+function rowHtml(a) {
+  return `<div class="name" role="cell"><b>${esc(a.legalName)}</b>${a.department ? `<span>${esc(a.department)}</span>` : ""}</div>
+    <div role="cell"><span class="country" title="${esc(regions.of(a.countryCode))}">${flag(a.countryCode)}${esc(a.countryCode)}</span></div>
+    <div role="cell" class="vat clip">${esc(a.vatId)}</div>
+    <div role="cell">${terms(a.paymentTermsDays)}</div>
+    <div role="cell" class="num">${esc(money(a.creditLimit))}</div>
+    <div role="cell" class="clip">${a.externalRefs.erpId ? `<span class="badge">${esc(a.externalRefs.erpId)}</span>` : '<span class="muted">–</span>'}</div>
+    <div role="cell"><span class="badge ${a.source}">${a.source.toUpperCase()}</span></div>
+    <div role="cell" class="when" data-at="${esc(a.createdAt)}">${ago(a.createdAt)}</div>`;
+}
+function feedHtml(a) {
+  const ref = a.externalRefs.erpId ? `ERP ${a.externalRefs.erpId}` : a.id;
+  return `<div class="what"><span>Account created ${a.source === "api" ? "via API" : "in the web app"}</span><span class="when" data-at="${esc(a.createdAt)}">${ago(a.createdAt)}</span></div>
+    <b>${esc(a.legalName)}</b><div class="ref">${esc(ref)}</div>`;
+}
+
+// Makes `parent` show `list` in order, touching only elements that changed.
+function sync(parent, cache, list, build, fresh) {
+  const wanted = new Set(list.map(keyOf));
+  for (const [k, entry] of cache) if (!wanted.has(k)) { entry.el.remove(); cache.delete(k); }
+  let delay = list.filter(a => fresh.has(keyOf(a))).length;
+  let previous = null;
+  for (const a of list) {
+    const k = keyOf(a), json = JSON.stringify(a);
+    let entry = cache.get(k);
+    if (!entry) {
+      entry = { el: build.create(a), json: "" };
+      cache.set(k, entry);
+      if (fresh.has(k)) {
+        const ms = Math.min(--delay, 12) * 110; // oldest first when several arrive in one poll
+        entry.el.classList.add("new");
+        entry.el.style.animationDelay = ms + "ms";
+        for (const child of build.stagger ? entry.el.children : []) child.style.animationDelay = ms + "ms";
+        setTimeout(() => {
+          entry.el.classList.remove("new");
+          entry.el.style.animationDelay = "";
+        }, 3600 + ms);
+      }
+    }
+    if (entry.json !== json) {
+      const delays = entry.el.firstElementChild?.style.animationDelay;
+      entry.el.innerHTML = build.html(a);
+      if (build.stagger) for (const child of entry.el.children) child.style.animationDelay = delays || entry.el.style.animationDelay;
+      entry.json = json;
+    }
+    const expected = previous ? previous.nextSibling : parent.firstChild;
+    if (entry.el !== expected) parent.insertBefore(entry.el, expected);
+    previous = entry.el;
+  }
+}
+const rowBuild = {
+  stagger: true, html: rowHtml,
+  create(a) {
+    const el = document.createElement("div");
+    el.className = "row"; el.tabIndex = 0; el.dataset.key = keyOf(a); el.setAttribute("role", "row");
+    return el;
+  },
+};
+const feedBuild = { html: feedHtml, create(a) { const el = document.createElement("li"); el.className = a.source; return el; } };
+
+function matches(a) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const vat = needle.replace(/[\s.-]/g, "").toUpperCase();
+  return (vat && a.vatId.includes(vat)) || [a.legalName, a.department, a.address.city, a.id, a.countryCode, regions.of(a.countryCode),
+    a.primaryContact.name, a.primaryContact.email, a.externalRefs.erpId, a.externalRefs.sourceRef].some(f => f && f.toLowerCase().includes(needle));
+}
+function setCount(id, n) {
+  const el = $(id), text = String(n);
+  if (el.textContent === text) return;
+  if (el.textContent !== "–") { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+  el.textContent = text;
+}
+function render(fresh = new Set()) {
+  const shown = accounts.filter(matches);
+  sync($("rows"), rowEls, shown, rowBuild, fresh);
+  sync($("feed"), feedEls, accounts.slice(0, FEED_LIMIT), feedBuild, fresh);
+  const empty = $("empty");
+  empty.hidden = shown.length > 0;
+  if (!shown.length) empty.innerHTML = icon(PAGES.accounts[1]).replace('width="18" height="18"', 'width="40" height="40"').replace("1.500", "1") +
+    (accounts.length ? `<h2>No accounts match “${esc(query.trim())}”</h2><p>Try a company name, city, VAT ID or ERP ID.</p>`
+                     : "<h2>No accounts yet</h2><p>Accounts created through the API appear here right away.</p>");
+  setCount("n-total", accounts.length);
+  setCount("n-api", accounts.filter(a => a.source === "api").length);
+  if (openKey) {
+    const a = accounts.find(x => keyOf(x) === openKey);
+    a ? fillDrawer(a) : closeDrawer();
+  }
+}
+function tick() {
+  for (const el of document.querySelectorAll("[data-at]")) {
+    const text = ago(el.dataset.at);
+    if (el.textContent !== text) el.textContent = text;
+  }
+  const today = new Date(serverNow()).toDateString();
+  if (snapshot !== null) setCount("n-today", accounts.filter(a => new Date(a.createdAt).toDateString() === today).length);
+}
+
+/* ---------- server ---------- */
+async function call(path, options = {}) {
+  const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(8000), ...options, headers: { "X-API-Key": API_KEY, ...options.headers } });
+  if (!response.ok) throw new Error(`The server answered with status ${response.status}`);
+  return response;
+}
+let online = null;
+function setOnline(value) {
+  if (online === value) return;
+  if (!value) toast("Can't reach the server. Trying again…", true, true);
+  else if (online === false) toast("Connected again");
+  online = value;
+  $("status").classList.toggle("off", !value);
+  $("status").lastElementChild.textContent = value ? "Live" : "Offline";
+}
+async function refresh() {
+  try {
+    const response = await call("/api/accounts", { headers: { "X-Nimbus-Poll": "1" } });
+    const body = await response.text();
+    const date = Date.parse(response.headers.get("Date"));
+    if (date && Math.abs(date - serverNow()) > 2000) clockOffset = date - Date.now();
+    if (body !== snapshot) {
+      const known = new Set(accounts.map(keyOf)), first = snapshot === null;
+      accounts = JSON.parse(body);
+      snapshot = body;
+      render(new Set(first ? [] : accounts.filter(a => !known.has(keyOf(a)) && serverNow() - Date.parse(a.createdAt) < 60000).map(keyOf)));
+    }
+    setOnline(true);
+  } catch (error) {
+    console.warn("Refresh failed:", error);
+    setOnline(false);
+  }
+  tick();
+}
+async function poll() { await refresh(); setTimeout(poll, 1000); }
+
+/* ---------- drawer ---------- */
+function fillDrawer(a) {
+  const none = '<span class="muted">–</span>', val = v => v === null || v === undefined || v === "" ? none : esc(v);
+  const section = (title, rows) => `<h3>${title}</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  const html = section("Company", [
+    ["Legal name", val(a.legalName)], ["Department", val(a.department)], ["VAT ID", `<span class="vat">${esc(a.vatId)}</span>`],
+    ["Country", `<span class="country">${flag(a.countryCode)}${esc(regions.of(a.countryCode))} (${esc(a.countryCode)})</span>`],
+    ["Customer since", esc(day(a.customerSince))],
+  ]) + section("Address", [["Street", val(a.address.street)], ["Postal code", val(a.address.postalCode)], ["City", val(a.address.city)]])
+  + section("Primary contact", [["Name", val(a.primaryContact.name)], ["E-mail", val(a.primaryContact.email)]])
+  + section("Billing", [
+    ["Payment terms", a.paymentTermsDays === 0 ? "Prepaid (payment in advance)" : `${terms(a.paymentTermsDays)} days`],
+    ["Credit limit", esc(money(a.creditLimit))], ["Invoice delivery", a.invoiceDelivery === "email" ? "By e-mail" : "By post"],
+    ["Tax exempt", a.taxExempt ? "Yes" : "No"],
+  ]) + section("External references", [["ERP ID", a.externalRefs.erpId ? `<span class="badge">${esc(a.externalRefs.erpId)}</span>` : none], ["Source reference", val(a.externalRefs.sourceRef)]])
+  + section("Record", [
+    ["Account ID", esc(a.id)], ["Source", `<span class="badge ${a.source}">${a.source.toUpperCase()}</span>`],
+    ["Created", esc(new Date(a.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium" }))],
+  ]);
+  if ($("d-fields").dataset.html === html) return;
+  $("d-fields").dataset.html = html;
+  $("d-name").textContent = a.legalName;
+  $("d-sub").textContent = `${a.address.city}, ${regions.of(a.countryCode)}`;
+  $("d-fields").innerHTML = html;
+}
+function openDrawer(key) {
+  const a = accounts.find(x => keyOf(x) === key);
+  if (!a) return;
+  rowEls.get(openKey)?.el.classList.remove("open");
+  openKey = key;
+  rowEls.get(key)?.el.classList.add("open");
+  fillDrawer(a);
+  $("d-fields").scrollTop = 0;
+  $("drawer").inert = false;
+  $("drawer").classList.add("show");
+  $("d-close").focus({ preventScroll: true });
+}
+function closeDrawer() {
+  if (!openKey) return;
+  const el = rowEls.get(openKey)?.el;
+  openKey = null;
+  el?.classList.remove("open");
+  if ($("drawer").contains(document.activeElement)) el?.focus({ preventScroll: true });
+  $("drawer").classList.remove("show");
+  $("drawer").inert = true;
+}
+
+/* ---------- toast and events ---------- */
+let toastTimer;
+function toast(message, error = false, stay = false) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = message;
+  $("toast").className = `toast show${error ? " error" : ""}`;
+  if (!stay) toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3500);
+}
+$("rows").addEventListener("click", e => {
+  const row = e.target.closest(".row");
+  if (row) row.dataset.key === openKey ? closeDrawer() : openDrawer(row.dataset.key);
+});
+$("rows").addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".row")) { e.preventDefault(); openDrawer(e.target.dataset.key); }
+});
+document.addEventListener("click", e => { if (openKey && !e.target.closest(".drawer, #rows .row")) closeDrawer(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+$("d-close").addEventListener("click", closeDrawer);
+$("q").addEventListener("input", e => { query = e.target.value; render(); });
+
+$("base").value = location.origin + "/api";
+$("spec").value = location.origin + "/openapi.json";
+document.addEventListener("click", async e => {
+  const id = e.target.dataset?.copy;
+  if (!id) return;
+  $(id).select();
+  let ok = true;
+  // The clipboard API only exists on https and localhost, so other machines use the older command.
+  try { if (navigator.clipboard) await navigator.clipboard.writeText($(id).value); else ok = document.execCommand("copy"); }
+  catch { ok = document.execCommand("copy"); }
+  toast(ok ? "Copied" : "Couldn't copy. Press Ctrl+C to copy the selected text.", !ok);
+});
+$("reset").addEventListener("click", () => $("confirm").showModal());
+$("c-no").addEventListener("click", () => $("confirm").close());
+$("c-yes").addEventListener("click", async () => {
+  const button = $("c-yes");
+  button.disabled = true;
+  try { await call("/api/admin/reset", { method: "POST" }); await refresh(); toast("Demo data restored"); }
+  catch (error) { toast(`Couldn't reset the demo data. ${error.message}.`, true); }
+  finally { button.disabled = false; $("confirm").close(); }
+});
+addEventListener("hashchange", route);
+route();
+poll();
+</script>
+</body>
+</html>

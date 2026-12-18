@@ -1,0 +1,21 @@
+CustomerRef,Company,Department,VAT No,Country,Street,Postcode,City,Terms,Credit Limit,Since,Contact Name,Contact Email,Invoice By,Tax Exempt
+ACQ-0001,Keller Präzisionsteile GmbH,Einkauf,DE 314 852 097,DE,Industriestraße 12,70565,Stuttgart,30 days,25000,2018-03-12,Jonas Keller,j.keller@keller-praezision.example,email,no
+ACQ-0002,Lumière Emballages SARL,,FR42512873649,FR,18 Rue des Tanneurs,69007,Lyon,60 days,40000,2016-09-01,Claire Moreau,c.moreau@lumiere-emballages.example,email,no
+ACQ-0003,Rossi Componenti S.r.l.,Ufficio Acquisti,IT04827153962,IT,Via Torino 45,20123,Milano,30 days,15000,2020-01-20,Marco Rossi,m.rossi@rossi-componenti.example,post,no
+ACQ-0004,Van Dijk Verpakkingen B.V.,,NL853214709B01,Holland,Havenweg 7,3011 AB,Rotterdam,14 days,20000,2019-05-06,Sanne van Dijk,s.vandijk@vandijk-verpakkingen.example,email,no
+ACQ-0005,Hofbauer Maschinenbau GmbH,,ATU57193846,AT,Gewerbepark 3,4020,Linz,30 days,35000,2017-11-14,Stefan Hofbauer,s.hofbauer@hofbauer-maschinen.example,email,no
+ACQ-0006,Nordkap Industri AB,Inköp,SE556782341901,SE,Hamngatan 22,411 06,Göteborg,30 days,30000,2021-02-08,Erik Lindberg,e.lindberg@nordkap-industri.example,email,no
+ACQ-0007,Brennholz Logistik GmbH,,DE12345678,DE,Hafenstraße 88,20457,Hamburg,30 days,10000,2022-07-19,Petra Brenner,p.brenner@brennholz-logistik.example,email,no
+ACQ-0008,Kowalczyk Transport Sp. z o.o.,,PL5272841963,PL,ul. Marszałkowska 104,00-017,Warszawa,14 days,12000,2020-10-05,Tomasz Kowalczyk,t.kowalczyk@kowalczyk-transport.example,email,no
+ACQ-0009,Castellano Suministros S.L.,,ESB84629173,ES,Calle de Alcalá 210,28028,Madrid,60 days,18000,2019-04-23,Javier Castellano,j.castellano@castellano-suministros.example,post,no
+ACQ-0010,Weber & Söhne KG,Lager,DE287341956,DE,Bahnhofstraße 5,90402,Nürnberg,30 days,22000,2015-06-30,Klaus Weber,k.weber@weber-soehne.example,email,no
+ACQ-0011,Dvořák Strojírny s.r.o.,,CZ27184593,CZ,Průmyslová 1450,61200,Brno,30 days,16000,2021-08-16,Pavel Dvořák,p.dvorak@dvorak-strojirny.example,email,no
+ACQ-0012,Brightwater Supplies Ltd,,GB 284 7193 56,GB,14 Canal Street,M1 3HE,Manchester,30 days,20000,03/04/2021,Emma Clarke,e.clarke@brightwater-supplies.example,email,no
+ACQ-0013,O'Sullivan Fittings Ltd,,IE6388047V,IE,Unit 4 Kilbarry Business Park,T23 K8P2,Cork,30 days,14000,2018-12-03,Niamh O'Sullivan,n.osullivan@osullivan-fittings.example,email,no
+ACQ-0014,Vermeulen Techniek BV,,BE0478123569,BE,Industrielaan 17,9000,Gent,30 days,26000,2017-02-27,Pieter Vermeulen,p.vermeulen@vermeulen-techniek.example,email,no
+ACQ-0015,Fjord Marine ApS,,DK38194726,DK,Havnegade 31,1058,København K,45 days,19000,2020-06-11,Mads Jensen,m.jensen@fjord-marine.example,email,no
+ACQ-0016,Atelier Moreau SAS,Direction,FR 83 790 412 365,FR,7 Avenue Jean Jaurès,33000,Bordeaux,prepaid,0,2023-03-15,Hélène Moreau,h.moreau@atelier-moreau.example,email,no
+ACQ-0017,Sartori Alimentari S.p.A.,,IT01938475620,IT,Via Emilia Est 112,41121,Modena,60 days,45000,2014-10-09,Luca Sartori,l.sartori@sartori-alimentari.example,post,no
+ACQ-0018,Lindqvist Verktyg AB,,SE556391827401,SE,Verkstadsgatan 9,211 19,Malmö,30 days,75000,2016-05-17,Karin Lindqvist,k.lindqvist@lindqvist-verktyg.example,email,no
+ACQ-0019,Novák Elektro s.r.o.,,CZ64913827,CZ,Nádražní 28,70200,Ostrava,14 days,9000,2022-11-21,Jana Nováková,j.novakova@novak-elektro.example,email,yes
+ACQ-0020,Ruiz Embalajes S.A.,,ESA41827396,ES,Avenida de la Innovación 5,41020,Sevilla,30 days,28000,2019-09-30,Carmen Ruiz,c.ruiz@ruiz-embalajes.example,email,no
