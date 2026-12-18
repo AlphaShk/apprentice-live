@@ -48,9 +48,9 @@ bindings; tests first."
 **E** (owner tdmerci) touches no file of A to D. Issues, in order: E0 (#19, done) writes
 the area down; E0b (#23) brings the voice docs in line with Percept-1; E1 (#18) spike; E2
 (#24) case logic; E3 (#25) gateway; E4 (#26) rooms and the join page, gated on #18; E5
-(#27) the two agents; E6 (#28) end to end on the VM laptop (needs-vm); E7 (#29) a paper
-invoice from the camera (stretch). Live parts (E4 on) start after cut line 1. E2 and E3
-can start now.
+(#27) the two agents; E6 (#28) end to end on the VM laptop (needs-vm); E7 (#29), a paper
+invoice from the camera, was removed from scope. Live parts (E4 on) start after cut
+line 1. E2 and E3 can start now.
 
 Checkpoints: **13:30** a trace from the new recorder is turned into `skill.json` + `run.ps1`
 by B's code, and the worker runs that script once. **14:30** cut line 1 green (teach, one

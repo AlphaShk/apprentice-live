@@ -1,11 +1,12 @@
 [project]
 name = "apprentice-voice-agent"
 version = "0.1.0"
-description = "Throwaway Percept-1 agent used to learn how a LiveKit room behaves."
+description = "The voice agents on Percept-1, the join page and the spike."
 requires-python = ">=3.11"
 dependencies = [
     "livekit-agents~=1.8",
     "livekit-plugins-mazed @ https://percept.mazed.ai/downloads/livekit_plugins_mazed-0.1.0-py3-none-any.whl",
+    "httpx",
     "livekit-api",
     "python-dotenv",
     "qrcode",

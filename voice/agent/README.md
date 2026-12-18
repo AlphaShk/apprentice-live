@@ -1,8 +1,9 @@
 # Voice agent
 
-The join page (`join_page.py`, issue #26) and, for now, the spike: a throwaway Percept-1 agent that joins one LiveKit room, so we can see how
-tools, English, the camera and screen share behave. This folder is its own
-project. It does not change the service.
+The expert and submitter agents (`agents.py`, issue #27), the join page (`join_page.py`,
+issue #26) and the spike: a throwaway Percept-1 agent that joins one LiveKit room, so we can
+see how tools, English, the camera and screen share behave. This folder is its own project.
+It does not change the service.
 
 ## Setup
 
@@ -72,7 +73,30 @@ agent's job metadata are `{"route": ..., "cases": [...]}`. At most 12 cases go i
   a minute off makes LiveKit refuse every join link as an invalid token (a link lives 15
   minutes from this computer's time); the page then says so in its log and at its top.
 
-To try it with the spike agent before the real agents exist, run `spike.py dev` and
+## The agents
+
+```bash
+uv run --project voice/agent python voice/agent/agents.py dev --route expert
+uv run --project voice/agent python voice/agent/agents.py dev --route submitter
+```
+
+One process per route: LiveKit's agent server serves one agent name. Each waits until
+`registered worker`; then the join page's rooms bring them in by themselves. They need the
+voice gateway running and `APPRENTICE_VOICE_KEY` in the root `.env`, besides the Mazed and
+LiveKit settings. The expert speaks with the voice "sophie", the submitter with "derek".
+
+- On start the agent reads the case ids from its job's metadata, loads each case from the
+  gateway (dropping those no longer open) and posts the start to `/voice/calls`.
+- Its tools (`tools.py`) are `next_case`, `decide`, `record_status`, `end_call`, and for the
+  submitter `check_value`. They call the gateway only, and refuse what would decide for the
+  person: no default option, no "always" unless allowed, nothing without the person's
+  words, no value that `check_value` did not see fit.
+- What they say is in `instructions/expert.md` and `instructions/submitter.md`.
+- The call ends when the cases are handled, the person leaves, or after 10 minutes; the
+  end is logged and the room closed. The terminal shows what each side said and every tool
+  call; it never shows a link or a key.
+
+To try the join page with the spike agent instead, run `spike.py dev` and
 
 ```bash
 uv run --project voice/agent python voice/agent/join_page.py --agent apprentice-spike

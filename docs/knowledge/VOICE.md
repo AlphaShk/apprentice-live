@@ -17,7 +17,7 @@ Two uses, both for records that need a person:
 - An **expert** (an accountant, an approver) is not called. They join a room when the join
   page asks them to, to clear up what the service could not decide.
 - A **submitter** (whoever has the invoice) joins a room to supply a missing value, or one
-  the application refused. They can also show a paper invoice to the camera (stretch, E7).
+  the application refused.
 
 Calls are in English, and Percept-1 speaks English only. The application's own words stay
 unchanged, and the English rendering is used only for speaking. A relayed decision always
@@ -81,27 +81,80 @@ heard, and the outcome after the retry. The review page is not changed by E.
 
 ## How the agent speaks
 
-Issue #27. The agents are `voice/agent/expert.py` and `voice/agent/submitter.py`, with the
-instructions in files beside them. Their tools call the gateway with the key.
+Issue #27. The agents are `voice/agent/agents.py` (one process per route), their tools are
+`voice/agent/tools.py`, and their instructions are `voice/agent/instructions/expert.md` and
+`submitter.md`, plain English the tests read. The tools call the gateway with the key and
+nothing else.
 
-- Short sentences, and no control names.
-- Use `text_en` and say it is a translation. If `text_en` is null, render it yourself and
-  say so.
+- Short sentences, no small talk, and no control names. The case the agent gets leaves the
+  control's label out.
+- Use `text_en` and say "The application says, translated:". If `text_en` is null, render
+  it yourself and still say it is a translation. Quote `text` when `app_language` is "en".
 - Offer only the case's options. Read the choice back and wait for a yes.
 - Ask about "always" only when `may_always` is true.
-- Read an IBAN back in groups of four, and an invoice number letter by letter.
-- Call `check` before relaying a value.
-- Fill the silence while the record is typed.
-- Follow a record that is still running with `GET /voice/records/{id}`, and close the room
-  when its cases are done.
-- If the answer fits no option, say it stays in the review queue.
+- Read an IBAN back in groups of four, an invoice number character by character, a date as
+  day, month name and year, and an amount in euros and cents.
+- Call `check_value` before relaying a value; after two failed tries the case stays in the
+  review queue.
+- Say "I am entering it now" before `decide`. Follow a `running` answer with
+  `record_status`. Never say a record is booked unless the answer's status is "ok".
+- If the answer fits no option, say "I will leave it in the review queue." and go on.
+
+Decided while building it (18 December):
+
+- **One process per route.** LiveKit's `AgentServer` takes one `rtc_session`, so one
+  process cannot serve both names: `agents.py dev --route expert` registers
+  `apprentice-expert` (voice "sophie"), `--route submitter` registers
+  `apprentice-submitter` (voice "derek"). Run both for the demo.
+- **The tools hold the rules, not only the instructions.** `decide` refuses, without
+  calling the gateway, an option-case with no option or one that matches no option's
+  `send`, `say` or `say_en` exactly; `always` when `may_always` is false; an empty `heard`;
+  and a value `check_value` has not seen fit. A refusal is a normal result with a `say`.
+- **`check_value` checks one field.** The case carries the summary, not the record, so
+  the check posts `{field: value}` and keeps only the problems of that field (and those of
+  the whole task); the other fields' "missing" is dropped. The `say` is the problem's
+  sentence without its "'field' (Label):" prefix.
+- **An IBAN is checked before the service sees it.** Spoken digits are misheard or said
+  twice: in the first run the agent wrote a 21-character Austrian IBAN, the service's
+  check (form only) let it through, and the application refused it twice with E012. So
+  `check_value` checks an IBAN field itself, by ISO 13616 (the length for its country,
+  then mod 97), and the agent asks for the group that was misheard. It only refuses,
+  never corrects; spaces are dropped, since they are only how it is read out.
+- **The agent's own attribute is `call`, not `tools`.** LiveKit's `Agent` has a read-only
+  `tools` property; setting it crashed every job at start, and the room closed at once.
+  `test_agents.py` builds both agent classes so this cannot come back unnoticed.
+- **A follow-up comes next.** When a decision runs the record again and it stops at a new
+  question (NET14, then W101), the answer carries `next` and `next_case` returns that
+  record again.
+- **Keyterms** are "IBAN", "Beleg", "NET30", "NET14" and the cases' option words and values,
+  taken from the loaded cases rather than a schema call.
+- **The end.** The agent calls `end_call` when `next_case` is done or the person wants to
+  stop; `agents.py` also ends the call when the person leaves or after 10 minutes. The end
+  is posted once to `/voice/calls`, then the room is deleted through the job's own
+  LiveKit API (the join page closes it too). With no open case at the start, the agent says
+  "Everything has been handled already. Thank you." and ends.
+
+Tried by hand on 18 December on one laptop (service, fake worker, gateway, join page, both
+agents; `data/demo_short.csv`; the person on a PC browser):
+
+- Expert room: NET14 answered "fourteen days with two percent discount", read back,
+  relayed as the application's option "14 Tage 2 % Skonto" and booked; W101 answered
+  "yes", announced as a translation, "always" not offered, booked. The goodbye, the
+  logged end and the closed room followed.
+- Submitter room: the date answered "the third of December", read back as "the third of
+  December 2026" and booked. The E012 IBAN was misheard twice and left in the review queue
+  after two tries; that run led to the IBAN check above.
+- A second NET14 invoice then booked with no room.
+- Clumsy, fixed in the instructions: a yes was read back as "Just to confirm: Yes"; it now
+  reads back what the choice does. Seen, not fixed: the agent sometimes says "I am
+  entering it now" after `decide` has already answered. The agent stops whenever the
+  person's microphone hears speech, its own voice from loudspeakers included: use
+  headphones.
 
 ## Reading a paper invoice
 
-Issue #29, a stretch. The person holds the invoice to the camera. The agent reads the
-fields one by one, speaks each value back and waits for a yes. IBAN and amounts are
-confirmed group by group. Then `check`, then `run`. Nothing the camera read is sent
-without that yes.
+Removed from scope on 18 December (#29, closed as not planned). No call reads anything from
+the camera; every value comes from what the person says and confirms.
 
 ## Demo
 
@@ -113,14 +166,13 @@ On a freshly reset application, with `data/demo_short.csv`:
   taught as "14 Tage netto", and W101. "Always" is not offered for W101: it is an approval.
 - The submitter clears the date, and the E012 IBAN as `refused_fixable`.
 - A second NET14 invoice then books with no call.
-- Last, if E7 is done: a paper invoice is shown to the camera, read, confirmed and booked.
 
 ## Fallbacks and cut order
 
 If there is no Percept-1, the review page does everything as before.
 
-Cut first the paper invoice, then the batching, then the submitter. One expert conversation
-about one case is the minimum.
+Cut first the batching, then the submitter. One expert conversation about one case is the
+minimum.
 
 ## Issues of area E
 
@@ -132,9 +184,9 @@ In order, as on the board:
 4. E2 (#24) is the case logic, `src/apprentice/voice/cases.py`, with no dependencies.
 5. E3 (#25) is the gateway, `gateway.py` and `backend.py`, tested against a fake service.
 6. E4 (#26) is rooms and the join page, gated on #18.
-7. E5 (#27) is the two agents, `voice/agent/expert.py` and `voice/agent/submitter.py`.
+7. E5 (#27) is the two agents, `voice/agent/agents.py` and `voice/agent/tools.py`.
 8. E6 (#28) is the end to end run on the VM laptop (needs-vm).
-9. E7 (#29) is the stretch: a paper invoice read from the camera.
+9. E7 (#29), a paper invoice read from the camera, was removed from scope on 18 December.
 
 Live parts (E4 on) start after cut line 1. E2 and E3 can start now.
 
@@ -169,8 +221,8 @@ Tried on 18 December with `voice/agent/spike.py` and a phone:
   faithful (amount and limit kept), it said that it was a translation, and it named the two
   options. Rendering in the call works; the gateway's `text_en` is still worth having for
   the read-back.
-- **d. A paper invoice.** Not tried: no invoice was at hand. E7 (#29) has to try reading
-  from the camera first, before anything is built on it.
+- **d. A paper invoice.** Not tried: no invoice was at hand. Reading from the camera was
+  then removed from scope (#29).
 - **e. A shared screen.** Not tried.
 - **f. Questions for Mazed** (credit per minute, sessions at once, SIP callers, video to the
   person): not asked yet. Until they are answered, keep one room at a time and keep calls
