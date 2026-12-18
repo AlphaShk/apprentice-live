@@ -169,6 +169,42 @@ def test_clicks_in_an_open_drop_down_list_are_ignored():
     assert steps == []
 
 
+def _tab(name):
+    return {"key": f"main/TabItem:{name}", "automation_id": "", "name": name, "control_type": "TabItem",
+            "rect": [300 + 60 * len(name), 40, 60, 20]}
+
+
+def _customer_trace():
+    name1 = ctl("txtName1", name="Name 1", rect=(300, 100, 200, 24))
+    terms = ctl("cboTerms", "ComboBox", "Pmt. Terms", rect=(300, 100, 200, 24),
+                options=["N14 - Net 14 days", "N30 - Net 30 days"])
+    general, billing = _tab("General"), _tab("Billing")
+    return trace([name1, general, billing], [
+        change(name1, "Weber KG"),
+        click(general),
+        click(billing),
+        click(billing),
+        change(terms, "N30 - Net 30 days"),
+        key("F2"),
+    ])
+
+
+def test_a_click_on_a_tab_is_kept_as_a_step_once():
+    t = _customer_trace()
+    steps, _, _ = derive_steps(t, understand.all_controls(t))
+    assert [s["do"] for s in steps] == ["type", "tab", "tab", "select", "key"]
+    assert steps[2] == {"do": "tab", "label": "Billing", "event": 2, "target": {
+        "key": "main/TabItem:Billing", "automation_id": "", "name": "Billing", "control_type": "TabItem", "index": 1}}
+    assert steps[1]["label"] == "General"
+
+
+def test_a_tab_step_survives_the_analysis_and_does_not_count_as_completing():
+    spec = analyze(_customer_trace(), {"company": "Weber KG", "terms": "N30 - Net 30 days"}, "new_customer")
+    assert [s["do"] for s in spec["steps"]] == ["type", "tab", "tab", "select", "key"]
+    assert {i["name"] for i in spec["inputs"]} == {"company", "terms"}
+    assert not understand.completes_something({"steps": [s for s in spec["steps"] if s["do"] == "tab"]})
+
+
 # --- candidate chains and binding --------------------------------------------------------
 
 def test_candidate_chains_ranks_in_order_tried():

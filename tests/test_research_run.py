@@ -27,7 +27,7 @@ EXAMPLE = json.loads((REPO / "data" / "example_record.json").read_text(encoding=
 TRACE = json.loads((_TESTS / "traces" / "real_tab.json").read_text(encoding="utf-8"))
 
 
-def _settings(tmp_path):
+def _settings(tmp_path, sandbox=""):
     return load_settings(
         root=tmp_path,
         environ={
@@ -36,7 +36,7 @@ def _settings(tmp_path):
             "APPRENTICE_LLM": "off",
             "XAI_API_KEY": "",
             "APPRENTICE_PORT": "8765",
-            "APPRENTICE_SANDBOX_APPS": "",
+            "APPRENTICE_SANDBOX_APPS": sandbox,
         },
     )
 
@@ -57,8 +57,8 @@ def write_skill(settings, name="book_invoice", example=None, process=None) -> di
 
 
 @contextmanager
-def running(tmp_path, worker=True):
-    settings = _settings(tmp_path)
+def running(tmp_path, worker=True, sandbox=""):
+    settings = _settings(tmp_path, sandbox)
     app = create_app(settings, link=GuestLink(), store=Store(settings.database), ifconfig=lambda: "")
     port = free_port()
     server = serve_in_thread(app, port)
@@ -347,6 +347,49 @@ def test_describe_limits(tmp_path):
         assert refused({"fields": {"iban": "x" * 301}}) == "A field meaning is at most 300 characters."
         detail = refused({"fields": {"colour": "red"}})
         assert detail.startswith("The skill has no field 'colour'. Its fields are: supplier_no,")
+
+
+# --- a second application ----------------------------------------------------------------
+
+ACME_START = {"exe": "dist\\AcmeBM2003.exe", "process": "AcmeBM2003", "reset": False, "args": ["/nologin"]}
+ACME_RESET = {**ACME_START, "reset": True, "args": ["/nologin", "/reset"]}
+
+
+def test_open_and_look_at_the_application_named(tmp_path):
+    with running(tmp_path) as (client, guest, _core, _settings):
+        assert client.post("/api/app/launch", json={"reset": False}).status_code == 200
+        assert guest.launches[-1] == {"exe": "dist\\FibuEingang.exe", "process": "FibuEingang",
+                                      "reset": False, "args": []}
+        assert client.post("/api/app/launch", json={"reset": True, "app": "acme"}).status_code == 200
+        assert guest.launches[-1] == ACME_RESET
+        refused = client.post("/api/app/launch", json={"app": "sap"})
+        assert refused.status_code == 400
+        assert refused.json()["detail"].startswith("There is no application called 'sap'.")
+
+        assert client.get("/api/lab/screen").status_code == 200
+        assert client.get("/api/lab/screen", params={"app": "acme"}).status_code == 200
+        assert guest.inspected == ["FibuEingang", "AcmeBM2003"]
+
+
+def test_teaching_on_the_application_named(tmp_path):
+    with running(tmp_path) as (client, guest, _core, _settings):
+        started = client.post("/api/teach/start", json={"name": "new_customer", "app": "acme"})
+        assert started.status_code == 200, started.text
+        assert started.json()["app"] == {"exe": "dist\\AcmeBM2003.exe", "process": "AcmeBM2003"}
+        assert guest.launches[-1] == ACME_START
+        client.post("/api/teach/cancel")
+        refused = client.post("/api/teach/start", json={"name": "new_customer", "app": "sap"})
+        assert refused.status_code == 400
+
+
+def test_research_resets_the_skills_own_application(tmp_path):
+    with running(tmp_path, sandbox="AcmeBM2003") as (client, guest, _core, settings):
+        write_skill(settings, process="AcmeBM2003")
+        started = client.post("/api/skills/book_invoice/research", json={"only": "iban"})
+        assert started.status_code == 200, started.text
+        battery_done(client)
+        resets = [launch for launch in guest.launches if launch.get("reset")]
+        assert resets and all(launch == ACME_RESET for launch in resets)
 
 
 # --- screen and OpenAPI ----------------------------------------------------------------

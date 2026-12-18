@@ -59,9 +59,13 @@ class FakeService:
             return 404, json.dumps({"detail": "No skill named 'other'. Teach it first."})
         if path == "/guest/dev/exec":
             return 200, json.dumps({"output": "style keys: status bar shows: Beleg 2026-000001 gebucht.\n"})
+        if path == "/api/lab/screenshot":
+            return 200, json.dumps({"blob": "shot-1.png"})
+        if path == "/api/teach/start":
+            return 200, json.dumps({"name": "x"})
         if path.endswith("/dismiss") or path == "/api/app/launch":
             return 200, json.dumps({"ok": True})
-        if path == "/api/lab/screen":
+        if path.split("?")[0] == "/api/lab/screen":
             return 200, json.dumps({"windows": [{"title": "FIBU-EINGANG", "main": True, "controls": [
                 {"id": "Text1", "type": "Edit", "label": "LiefNr:", "value": "4711", "enabled": True, "options": []},
                 {"id": "Combo1", "type": "ComboBox", "label": "USt:", "value": "", "enabled": False, "options": ["0 %", "20 % Normalsatz"]},
@@ -165,3 +169,62 @@ def test_lab_rules(monkeypatch, capsys):
     assert out[0] == 'E012 rejected (iban): "Fehler E012: IBAN ungültig (Prüfziffer)."'
     assert out[1] == '  tried: iban = "AT001904300234573201" (the same account number with wrong check digits)'
     assert out[2] == "  evidence: record abc123"
+
+
+# --- --app: the second application ---------------------------------------------------------
+
+
+def test_lab_open_and_look_name_the_application(monkeypatch, capsys):
+    service = FakeService()
+    assert _main(["lab", "open", "--reset"], monkeypatch, service) == 0
+    assert _main(["lab", "open", "--app", "acme", "--reset"], monkeypatch, service) == 0
+    assert _main(["lab", "look", "--app", "acme"], monkeypatch, service) == 0
+    assert _main(["lab", "look"], monkeypatch, service) == 0
+    assert service.calls == [
+        ("POST", "/api/app/launch", {"reset": True}),
+        ("POST", "/api/app/launch", {"reset": True, "app": "acme"}),
+        ("GET", "/api/lab/screen?app=acme", None),
+        ("GET", "/api/lab/screen", None),
+    ]
+
+
+def test_lab_watch_and_shot_name_the_application(monkeypatch, tmp_path):
+    monkeypatch.setenv("APPRENTICE_VAR", str(tmp_path / "var"))
+
+    class Opener:
+        def open(self, request, timeout=None):
+            class Response:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def read(self):
+                    return b"png"
+
+            return Response()
+
+    monkeypatch.setattr(cli.urllib.request, "build_opener", lambda *handlers: Opener())
+    service = FakeService()
+    assert _main(["lab", "watch", "start", "new_customer", "--app", "acme"], monkeypatch, service) == 0
+    assert _main(["lab", "shot", "--app", "acme"], monkeypatch, service) == 0
+    assert service.calls == [
+        ("POST", "/api/teach/start", {"name": "new_customer", "example": None, "title": "", "app": "acme"}),
+        ("POST", "/api/app/launch", {"reset": False, "app": "acme"}),
+        ("POST", "/api/lab/screenshot", None),
+    ]
+
+
+def test_lab_try_resets_the_skills_own_application(monkeypatch):
+    monkeypatch.setenv("APPRENTICE_SANDBOX_APPS", "AcmeBM2003")
+    service = FakeService(spec={**SPEC, "app": {"process": "AcmeBM2003"}})
+    assert _main(["lab", "try", "book_invoice", "--reset"], monkeypatch, service) == 0
+    assert ("POST", "/api/app/launch", {"reset": True, "app": "acme"}) in service.calls
+
+
+def test_an_unknown_application_is_refused(monkeypatch, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["lab", "open", "--app", "sap"])
+    assert stopped.value.code == 2
+    assert "invalid choice: 'sap'" in capsys.readouterr().err

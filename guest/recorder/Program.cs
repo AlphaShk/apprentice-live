@@ -466,6 +466,11 @@ namespace ApprenticeRecorder
             try { el = AutomationElement.FromPoint(new System.Windows.Point(r.X, r.Y)); }
             catch (Exception ex) { Warn("FromPoint", ex); return null; }
             if (el == null || el.Current.ProcessId != proc.Id) return null;
+            if (Snapshot.TypeName(el.Current.ControlType) == "Tab")
+            {
+                AutomationElement item = TabItemAt(el, r.X, r.Y);
+                if (item != null) el = item;
+            }
             IntPtr handle = new IntPtr(el.Current.NativeWindowHandle);
             TreeWalker walker = TreeWalker.ControlViewWalker;
             List<object> chain = new List<object>();
@@ -513,6 +518,23 @@ namespace ApprenticeRecorder
             key = match != null ? match.Key : windowKey + "/" + (aid.Length > 0 ? aid : type + ":" + elName);
             return new Obj().Set("key", key).Set("window", windowRef).Set("automation_id", aid).Set("name", elName)
                 .Set("control_type", type).Set("class_name", el.Current.ClassName ?? "").Set("chain", chain);
+        }
+
+        // A tab strip can answer FromPoint with itself. The click meant the tab under the
+        // point: replay selects that tab, and a click on the strip alone would be dropped.
+        static AutomationElement TabItemAt(AutomationElement tab, int x, int y)
+        {
+            try
+            {
+                Condition isItem = new PropertyCondition(AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.TabItem);
+                foreach (AutomationElement item in tab.FindAll(TreeScope.Children, isItem))
+                {
+                    System.Windows.Rect rect = item.Current.BoundingRectangle;
+                    if (!rect.IsEmpty && rect.Contains(new System.Windows.Point(x, y))) return item;
+                }
+            }
+            catch (Exception) { }
+            return null;
         }
 
         static Obj LiveRef(AutomationElement el)

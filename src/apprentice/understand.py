@@ -302,6 +302,15 @@ def derive_steps(trace: dict, controls: dict[str, dict]) -> tuple[list[dict], li
                 continue
             if _is_transient(target):
                 continue
+            if target.get("control_type") == "TabItem":
+                # The fields of a tab page exist on screen only while it is the selected one.
+                if _is_main(target):
+                    flush_menu()
+                    tab = {"do": "tab", "target": target_of(target),
+                           "label": clean_label(target.get("name")), "event": index}
+                    if not (steps and steps[-1]["do"] == "tab" and steps[-1]["target"] == tab["target"]):
+                        steps.append(tab)
+                continue
             if _in_button(target):
                 button = _button_of(target)
                 if _is_main(button):
