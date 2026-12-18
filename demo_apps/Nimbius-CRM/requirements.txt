@@ -1,0 +1,5 @@
+fastapi==0.168.2
+uvicorn==0.58.0
+pydantic==2.14.4
+# Swagger UI files served locally, so /docs works without internet
+fastapi-offline==1.7.7
