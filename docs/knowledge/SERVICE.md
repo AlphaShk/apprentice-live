@@ -279,6 +279,48 @@ again). An unknown job is 404 "No such job." A job that is still `queued` or `ru
 `dismissed` and lifts a pause that starts with this job's id. `resume` clears `paused`
 whatever it says.
 
+### The researcher's battery
+
+`research_start(name, only=None)` starts the battery as a background task and returns the
+progress at once. It refuses in this order. A missing skill is 404 "No skill named '<name>'.
+Teach it first." An application that is not a test copy (`research.is_sandbox` with
+`settings.sandbox_apps`) is 403 "Experiments save test records, so they run only on a test
+copy of the application. '<process>' is not one (APPRENTICE_SANDBOX_APPS)." A skill without
+`example.json` is 422 "The skill has no example record to vary. Teach it with one." A
+battery that is already running is 409 "The researcher is running experiments on '<skill>'
+already." Teaching, a record being entered, or any queued record (even in a paused queue) is
+409 "The screen is in use. <sentence> Try again when it is free." A worker that is not
+connected is 503 with the same sentence as `teach_start`. An `only` that is not a typed
+field (role other than `check`) is 400 "The skill has no typed field '<f>'."
+
+The probes come from `research.plan_probes`. With `only`, they are `as_demonstrated` plus that
+field's probes. Each probe runs in plan order. A probe with `reset` first sends `launch_app
+{reset: true}` through the link, not through the route, so the screen guard does not refuse
+it. The record goes through the normal queue with `submit(name, record,
+batch="research-<8 hex>")` and `wait(id, 180)`. A probe that has not ended after 180 seconds
+stops the battery with "Experiment '<id>' did not finish in 3 minutes; the battery stopped."
+`rule_from(probe, job)` gives a rule or None. A rule is merged into the contract's `rules`
+with `merge_rules`, and `skill.json` is saved after each probe, so a stopped battery keeps
+what it found. Saving rules does not forget the pushed script, because rules are not in it.
+A probe that ended `needs_review` or `error` is dismissed (which lifts a pause naming it),
+and the application is reset before the next probe. An experiment is nobody's open case. If
+`as_demonstrated` did not end `ok`, the battery stops with "The record as demonstrated was
+not accepted (<status>: <message>), so the other experiments would mean nothing." At the
+end, also after a stop or an exception, it sends `launch_app {reset: true}` once and ignores
+its errors. The task never raises: an exception becomes `error` "<Type>: <message>".
+
+`state()["research"]` is `{skill, running, total, done, found, now, error, tried}`. `now` is
+the current probe's `why`. `found` counts the probes that gave a rule. `tried` has one entry
+per finished probe, `{id, field, status, message, rule}`, where `rule` is the rule id or
+null. `error` is a sentence or "". After the end `running` is false, and the last progress
+stays until the next battery. While it runs, `screen_user()` says "The researcher is running
+experiments on '<skill>'.", so teaching, `POST /api/app/launch` and `guest_update` are
+refused as for any busy screen. Ordinary `run` and `batch` are not experiments and are not
+checked against the test-copy list.
+
+On the simulated application with book_invoice, the 15 experiments give 9 rules: E013 (sent
+twice), E002, E006, E008, E007, W101 (asks, buttons Yes and No), E011, E012 and E014.
+
 ### Other service operations
 
 - `submit(skill, record, batch)`: a bad name is 400 "Skill names are lower-case letters,
@@ -297,11 +339,45 @@ whatever it says.
   Empty cells are dropped (not sent). Extra cells are dropped, and a short row (fewer
   cells than the header) is dropped. Blank lines are skipped. A header-only file is
   "The batch is empty."
-- `describe(name, body)`: only title, description (400 chars) and field meanings (300);
-  unknown field -> 400 listing the fields. Stored under `words`, applied to the contract.
-- `add_rule(name, body)`: see ANALYSIS.md section 11 (`check_evidence`, 422 on refusal).
-- `screen()`: `inspect` -> windows with controls `{id, type, label, value, enabled,
-  options}`, offscreen controls dropped. `screenshot()` -> blob name.
+- `add_rule(name, body)` with body `{record, app_says, meaning?, id?, field?, what?}`. It
+  fetches the job named by `record` and calls `research.check_evidence`. `EvidenceRefused`
+  is 422 with its sentence: no such record, a record of another skill, a record that never
+  reached the application, or a quote the record does not show. The rule is then rebuilt
+  with `rule_from` from `{id: id or "observed", field, tried: {}, why: what or "", record:
+  job.record}`, so the outcome and the quote come from the record and never from the
+  caller. A record the application took gives no rule: 422 "Record <id> shows the
+  application taking the record, so there is no rule in it." The given id and `meaning` are
+  set, and the rule is merged with `merge_rules` and saved. It returns the rule. `meaning`
+  is at most 300 characters; longer is 400 "A meaning is at most 300 characters."
+- `describe(name, body)` with body `{title?, description?, fields?: {name: text}}`. The
+  title is at most 80 characters, the description 400 and each field meaning 300. Longer is
+  400 "A title is at most 80 characters.", "A description is at most 400 characters." or "A
+  field meaning is at most 300 characters ('<f>')." An unknown field is 400 "The skill has no
+  field '<f>'. Its fields are: <names>." What is given is merged into the contract's `words`
+  (`{title, description, fields}`) and applied to the contract's title, description and each
+  input's `description`. The contract is saved, the pushed script forgotten, and `run.ps1`
+  is written again (its header carries the description). It returns `{title, description,
+  fields}`. Words never change bindings, conversions or steps. `learn` applies kept words
+  to the new contract.
+- Neither `add_rule` nor `describe` calls a model.
+- `screen(process=None)` sends `inspect {process}` (default `FibuEingang`), which returns
+  `{blob}`. The blob is JSON in the trace's `initial` form (`windows[].controls[]`). It
+  returns `{windows: [{key, title, main, controls: [{id, type, label, value, enabled,
+  options}]}]}`, where `id` is the automation id and `label` the control's name. A control
+  whose rect has no width or height, or that is marked offscreen, is left out. While
+  teaching it is 409 with the screen sentence; without a worker 503. The recorder makes this
+  blob on the VM; the simulated worker builds it from `tests/traces/real_tab.json`.
+- `screenshot()` sends `screenshot`, which returns `{blob}` (a PNG in `var/blobs`), and
+  returns `{blob}`. Without a worker 503.
+- `openapi(name, base_url)` is a standalone OpenAPI 3.1.0 document for one skill. `servers`
+  is the request's base URL without a trailing slash. `info.title` is the skill's title and
+  `info.description` its description plus one sentence on what the outcomes mean. It has
+  `POST /api/skills/<name>/run` (operationId `run_<name>`, query `wait` boolean default true
+  and `timeout` integer default 90, body `understand.json_schema(spec)`) and `POST
+  /api/skills/<name>/batch` (operationId `batch_<name>`, body an array of that schema or
+  `text/csv`). The result schema is `{id, status, message, reference}` with status one of
+  queued, running, ok, rejected, needs_review, error, dismissed. Every `$ref` points inside
+  the document, and the server is its only address.
 - There is no `guest_exec` helper that wraps the text in `run.ps1`. `POST /guest/dev/exec`
   reads `{command, timeout}` and queues worker command `exec`. `command` is the PowerShell
   text. `timeout` is optional and otherwise 120 s. The worker runs that text in-process and
@@ -343,12 +419,12 @@ Errors: `ServiceError` -> its status with `{"detail": "<sentence>"}`; `GuestErro
 | GET `/api/skills` | - | list `{name, title, description, inputs (typed count), steps, created, engine}` |
 | GET `/api/skills/{name}` | - | `{spec, script, schema, example}` |
 | DELETE `/api/skills/{name}` | - | `{ok}` |
-| GET `/api/skills/{name}/openapi.json` | - | standalone OpenAPI 3.1 for `/run` and `/batch` of this skill, server = request base URL, result schema `{id, status enum, message, reference}` |
-| POST `/api/skills/{name}/research` | `{"only": field?}` | research progress (403 not sandbox, 422 no example, 409 busy, 503 no worker) |
-| POST `/api/skills/{name}/rules` | `{record, app_says, meaning?, id?, field?, what?}` | the rule (422 if evidence fails) |
-| POST `/api/skills/{name}/describe` | `{title?, description?, fields?: {name: text}}` | `{title, description, fields}` |
-| GET `/api/lab/screen` | - | windows and controls now |
-| POST `/api/lab/screenshot` | - | `{blob}` |
+| GET `/api/skills/{name}/openapi.json` | - | standalone OpenAPI 3.1.0 for `/run` (`run_<name>`) and `/batch` (`batch_<name>`) of this skill, server = request base URL, result schema `{id, status enum, message, reference}` (404 no skill) |
+| POST `/api/skills/{name}/research` | `{"only": field?}` | research progress (404 no skill, 403 not a test copy, 422 no example, 409 running or busy, 503 no worker, 400 `only` not a typed field) |
+| POST `/api/skills/{name}/rules` | `{record, app_says, meaning?, id?, field?, what?}` | the rule (422 if evidence fails, 400 meaning too long) |
+| POST `/api/skills/{name}/describe` | `{title?, description?, fields?: {name: text}}` | `{title, description, fields}` (400 too long or unknown field) |
+| GET `/api/lab/screen` | query `process` (default `FibuEingang`) | `{windows}` now, offscreen controls left out (409 while teaching, 503 no worker) |
+| POST `/api/lab/screenshot` | - | `{blob}` (503 no worker) |
 | POST `/api/skills/{name}/run` | record JSON; query `wait=true`, `timeout=90` | the job (after the outcome, or queued if `wait=false`) |
 | POST `/api/skills/{name}/batch` | JSON array, or CSV with header (by content type or leading `[`) | `{batch, count, jobs}` |
 | GET `/api/jobs` | `status`, `batch`, `skill`, `limit` (default 300, capped at 1000) | jobs, newest first |
@@ -569,6 +645,11 @@ laptop as if it were the Windows worker. It reads the guest token the service al
 wrote, polls, and runs records with the same simulated application the tests use. Teaching
 is answered with `tests/traces/real_tab.json`. It prints one line for each command it
 answers. Ctrl+C ends it. This is how the page is clicked through without the VM.
+
+The simulated worker also answers `inspect` (it uploads `inspect-<id>.json`, the saved
+trace's first screen plus one control with no size) and `screenshot` (it uploads a 1x1 PNG,
+`shot-<id>.png`). `tests/test_research_run.py` runs the battery against it, and
+`tests/test_lab_routes.py` covers rules, words, the screen and the OpenAPI document.
 
 `tests/fixture_trace.py` is a hand-built trace in the recorder format (Neu, fill form, Buchen, confirm dialog). The LLM
 tests run a fake OpenAI-compatible HTTP server.

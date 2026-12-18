@@ -440,6 +440,33 @@ def create_app(
     def reject_skill_put(name: str) -> Response:
         return JSONResponse({"detail": "Method Not Allowed"}, status_code=405)
 
+    @app.post("/api/skills/{name}/research")
+    async def research_start(name: str, request: Request):
+        payload = _object_body(await request.body())
+        return await request.app.state.core.research_start(name, payload.get("only"))
+
+    @app.post("/api/skills/{name}/rules")
+    async def add_rule(name: str, request: Request):
+        payload = _object_body(await request.body())
+        return request.app.state.core.add_rule(name, payload)
+
+    @app.post("/api/skills/{name}/describe")
+    async def describe(name: str, request: Request):
+        payload = _object_body(await request.body())
+        return request.app.state.core.describe(name, payload)
+
+    @app.get("/api/skills/{name}/openapi.json")
+    def skill_openapi(name: str, request: Request) -> dict:
+        return request.app.state.core.openapi(name, str(request.base_url))
+
+    @app.get("/api/lab/screen")
+    async def lab_screen(request: Request, process: str | None = None):
+        return await request.app.state.core.screen(process)
+
+    @app.post("/api/lab/screenshot")
+    async def lab_screenshot(request: Request):
+        return await request.app.state.core.screenshot()
+
     @app.post("/api/skills/{name}/run")
     async def run_skill(
         name: str,
