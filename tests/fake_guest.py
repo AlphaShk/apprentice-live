@@ -12,6 +12,9 @@ import threading
 import time
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+_DEFAULT_TRACE = Path(__file__).resolve().parent / "traces" / "real_tab.json"
 
 import httpx
 import uvicorn
@@ -48,6 +51,10 @@ class FakeGuest:
         self.fail_script: str | None = None
         self.seen_types: list[str] = []
         self.boot_id = "boot-1"
+        self._boot_serial = 1
+        self.recording = False
+        self.trace_bytes: bytes | None = None
+        self.update_returns = True
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -115,6 +122,18 @@ class FakeGuest:
         self.booked.clear()
         self.counter = 0
 
+    def _new_boot(self) -> None:
+        self._boot_serial += 1
+        self.boot_id = f"boot-{self._boot_serial}"
+
+    def _upload(self, name: str, data: bytes) -> None:
+        response = self.client.post(
+            f"{self.base}/guest/blob/{name}",
+            content=data,
+            headers={**self.headers, "Content-Type": "application/octet-stream"},
+        )
+        response.raise_for_status()
+
     def _loop(self) -> None:
         while not self._halt.is_set():
             try:
@@ -150,6 +169,23 @@ class FakeGuest:
             if args.get("reset"):
                 self.reset_app()
             return True, {"ok": True, "reset": bool(args.get("reset"))}, None
+        if kind == "record_start":
+            if self.recording:
+                return False, None, "A recording is already running."
+            self.recording = True
+            return True, {"recording": True}, None
+        if kind == "record_stop":
+            self.recording = False
+            name = f"trace-{command['id']}.json"
+            data = self.trace_bytes if self.trace_bytes is not None else _DEFAULT_TRACE.read_bytes()
+            self._upload(name, data)
+            return True, {"blob": name}, None
+        if kind == "update":
+            if self.update_returns:
+                timer = threading.Timer(0.2, self._new_boot)
+                timer.daemon = True
+                timer.start()
+            return True, {"updated": True, "bytes": 0}, None
         if kind == "run_script":
             if self.fail_script:
                 message = self.fail_script

@@ -393,11 +393,36 @@ def create_app(
             return {"output": result["output"]}
         return {"output": result}
 
+    @app.post("/guest/dev/update")
+    async def guest_dev_update(request: Request):
+        return await request.app.state.core.guest_update()
+
     @app.post("/api/app/launch")
     async def launch_app(request: Request):
         payload = _object_body(await request.body())
         reset = bool(payload.get("reset"))
         return await request.app.state.core.launch_app(reset)
+
+    @app.post("/api/teach/start")
+    async def teach_start(request: Request):
+        payload = _object_body(await request.body())
+        title = payload.get("title", "")
+        if not isinstance(title, str):
+            title = "" if title is None else str(title)
+        return await request.app.state.core.teach_start(
+            payload.get("name"),
+            payload["example"] if "example" in payload else None,
+            title,
+            payload["app"] if "app" in payload else None,
+        )
+
+    @app.post("/api/teach/stop")
+    async def teach_stop(request: Request):
+        return await request.app.state.core.teach_stop()
+
+    @app.post("/api/teach/cancel")
+    async def teach_cancel(request: Request):
+        return await request.app.state.core.teach_cancel()
 
     @app.get("/api/skills")
     def skills(request: Request) -> list:

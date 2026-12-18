@@ -12,10 +12,11 @@ import json
 import re
 import secrets
 import shutil
+import time
 from io import StringIO
 from pathlib import Path
 
-from apprentice import compiler, transforms, understand
+from apprentice import compiler, llm, transforms, understand
 from apprentice.config import Settings
 from apprentice.guestlink import GuestError, GuestLink
 from apprentice.store import Store, utc_now
@@ -33,6 +34,23 @@ WORKER_FAILED = (
 )
 APP_BLOCKED = "The app is showing a question nobody has answered yet."
 STILL_QUEUED = "This record is still in the queue."
+NOT_CONNECTED = (
+    "The Windows worker is not connected. Start it on Windows "
+    "(start-worker.cmd), or pair it: apprentice guest pair"
+)
+NOTHING_RECORDED = (
+    "Nothing was recorded in the application. Was the task done in its window?"
+)
+EXAMPLE_OBJECT = "The example is a JSON object of field names and values."
+WORKER_NOT_BACK = (
+    "The worker took the new files but did not come back. "
+    "Look at the worker window in Windows (start-worker.cmd)."
+)
+EXE_UNDER_DIST = (
+    "The application exe must be under guest/dist, which is what the worker bundle ships."
+)
+DEMO_APP = {"exe": "dist\\FibuEingang.exe", "process": "FibuEingang"}
+_EXE_UNDER_DIST = re.compile(r"^dist[\\/][^\\/:]+\.exe$")
 
 
 class ServiceError(Exception):
@@ -425,6 +443,228 @@ class Apprentice:
             )
         return await self.link.call("launch_app", {"reset": bool(reset)})
 
+    async def teach_start(
+        self,
+        name: object,
+        example: object = None,
+        title: str = "",
+        app: object = None,
+    ) -> dict:
+        """Launch the demo app and record one demonstration. Nothing is stored if it fails."""
+        self._require_skill_name(str(name) if isinstance(name, str) else "")
+        if not isinstance(name, str):
+            raise ServiceError(400, SKILL_NAMES)
+        if isinstance(self.teach, dict) and self.teach.get("name"):
+            raise ServiceError(
+                409,
+                f"A demonstration of '{self.teach['name']}' is being recorded already.",
+            )
+        self._refuse_if_screen_busy()
+        if not self.link.connected:
+            raise ServiceError(503, NOT_CONNECTED)
+        if example is not None and not isinstance(example, dict):
+            raise ServiceError(400, EXAMPLE_OBJECT)
+        checked = _checked_app(app)
+        # The session is stored only after both commands succeed.
+        await self.link.call(
+            "launch_app",
+            {"exe": checked["exe"], "process": checked["process"], "reset": False},
+            timeout=30,
+        )
+        await self.link.call(
+            "record_start",
+            {"process": checked["process"], "max_seconds": 900},
+            timeout=30,
+        )
+        started = utc_now()
+        self.teach = {
+            "name": name,
+            "example": example,
+            "title": title if isinstance(title, str) else "",
+            "app": checked,
+            "started": started,
+        }
+        return {"name": name, "example": example, "title": self.teach["title"], "app": checked, "started": started}
+
+    async def teach_stop(self) -> dict:
+        """End the recording, learn the trace, and always drop the session."""
+        session = self.teach if isinstance(self.teach, dict) else None
+        if session is None or not session.get("name"):
+            raise ServiceError(409, "Nothing is being recorded.")
+        try:
+            reply = await self.link.call("record_stop", {}, timeout=40)
+            blob = reply.get("blob") if isinstance(reply, dict) else None
+            trace = self._read_trace_blob(blob)
+            return await self.learn(
+                str(session["name"]),
+                trace,
+                session.get("example"),
+                str(session.get("title") or ""),
+            )
+        finally:
+            self.teach = None
+
+    async def teach_cancel(self) -> dict:
+        """Stop the recorder if one is running. Errors are ignored."""
+        if not isinstance(self.teach, dict):
+            return {"ok": True}
+        try:
+            await self.link.call("record_stop", {}, timeout=30)
+        except Exception:
+            pass
+        finally:
+            self.teach = None
+        return {"ok": True}
+
+    async def learn(
+        self,
+        name: str,
+        trace: object,
+        example: object = None,
+        title: str = "",
+    ) -> dict:
+        """Turn a trace into a skill. Compiles before any file is replaced."""
+        self._require_skill_name(name)
+        analyze = getattr(understand, "analyze", None)
+        if not callable(analyze):
+            raise ServiceError(400, "understand.analyze is not available.")
+        contract = analyze(trace, example, name, title)
+        if not isinstance(contract, dict) or not contract.get("steps"):
+            raise ServiceError(422, NOTHING_RECORDED)
+        contract, model_note = await self._read_with_model(contract, trace, example)
+        self._keep_decisions(name, contract)
+        notes = _string_list(contract.get("notes"))
+        if model_note and model_note not in notes:
+            notes.append(model_note)
+        contract["notes"] = notes
+        try:
+            script = compiler.compile_script(contract)
+        except ServiceError:
+            raise
+        except Exception as exc:
+            raise ServiceError(400, str(exc)) from exc
+        if not isinstance(script, str) or script == "":
+            raise ServiceError(400, "The contract did not compile to a script.")
+        # A new script must be sent even when the guest still has the previous one.
+        self._pushed.pop(name, None)
+        if self.link.connected:
+            try:
+                await self._push(name, contract)
+            except GuestError as exc:
+                contract["notes"].append(str(exc))
+        self._write_learned(name, trace, example, contract, script)
+        return contract
+
+    async def guest_update(self) -> dict:
+        """Send the worker the current files and wait until it comes back."""
+        if self.teach or self.screen_user():
+            self._refuse_if_screen_busy()
+            raise ServiceError(
+                409,
+                "The screen is in use. A demonstration is being recorded. "
+                "Try again when it is free.",
+            )
+        if not self.link.connected:
+            raise ServiceError(503, NOT_CONNECTED)
+        previous = self.link.boot
+        await self.link.call("update", {}, timeout=120)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            boot = self.link.boot
+            if boot and boot != previous:
+                return {"ok": True, "boot": boot}
+            await asyncio.sleep(0.05)
+        raise ServiceError(504, WORKER_NOT_BACK)
+
+    def _refuse_if_screen_busy(self) -> None:
+        sentence = self.screen_user()
+        if sentence:
+            raise ServiceError(
+                409,
+                f"The screen is in use. {sentence} Try again when it is free.",
+            )
+
+    def _read_trace_blob(self, blob: object) -> dict:
+        name = blob if isinstance(blob, str) else ""
+        path = self.settings.blobs / name
+        try:
+            if (
+                not name
+                or any(part in ("", ".", "..") for part in name.replace("\\", "/").split("/"))
+                or path.resolve().parent != self.settings.blobs.resolve()
+            ):
+                raise OSError(f"no trace file '{name}'")
+            trace = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ServiceError(502, f"The recorder's trace could not be read: {exc}") from exc
+        if not isinstance(trace, dict):
+            raise ServiceError(
+                502,
+                "The recorder's trace could not be read: the trace was not a JSON object.",
+            )
+        return trace
+
+    async def _read_with_model(
+        self,
+        contract: dict,
+        trace: object,
+        example: object,
+    ) -> tuple[dict, str]:
+        """Skip the model when it is off or missing. A failure becomes a note."""
+        if not self.settings.model_enabled:
+            if self.settings.llm == "off":
+                return contract, "Model reading skipped: the model is off."
+            return contract, "Model reading skipped: no model key is configured."
+        enrich = getattr(llm, "enrich", None)
+        if not callable(enrich):
+            return contract, "Model reading skipped: llm.enrich is not available."
+        try:
+            result = await asyncio.to_thread(
+                _call_enrich, enrich, contract, trace, example, self.settings
+            )
+        except Exception as exc:
+            return contract, f"Model reading skipped: {exc}."
+        if isinstance(result, tuple) and result and isinstance(result[0], dict):
+            note = result[1] if len(result) > 1 and isinstance(result[1], str) else ""
+            return result[0], note
+        if isinstance(result, dict):
+            return result, ""
+        return contract, "Model reading skipped: llm.enrich returned nothing usable."
+
+    def _keep_decisions(self, name: str, contract: dict) -> None:
+        """A rebuild keeps rules and words. Answers and taught codes are dropped."""
+        old = self._read_spec(name)
+        if isinstance(old, dict):
+            if "rules" in old:
+                contract["rules"] = _kept_rules(old.get("rules"), contract)
+            if "words" in old:
+                contract["words"] = old["words"]
+        contract.pop("answers", None)
+        for field in contract.get("inputs") or []:
+            if isinstance(field, dict):
+                field.pop("taught_by_person", None)
+
+    def _write_learned(
+        self,
+        name: str,
+        trace: object,
+        example: object,
+        contract: dict,
+        script: str,
+    ) -> None:
+        folder = self._skill_dir(name)
+        if folder is None:
+            raise ServiceError(400, SKILL_NAMES)
+        folder.mkdir(parents=True, exist_ok=True)
+        _write_json(folder / "trace.json", trace)
+        if example is not None:
+            _write_json(folder / "example.json", example)
+        _write_json(folder / "skill.json", contract)
+        raw = script.encode("utf-8")
+        if not raw.startswith(b"\xef\xbb\xbf"):
+            raw = b"\xef\xbb\xbf" + raw
+        (folder / "run.ps1").write_bytes(raw)
+
     def list_skills(self) -> list[dict]:
         root = self.settings.skills
         if not root.is_dir():
@@ -593,6 +833,57 @@ def _parse_reply(reply: object) -> tuple[dict, str]:
     if not isinstance(result, dict):
         raise ValueError("The script result was not a JSON object.")
     return result, str(reply.get("screenshot_blob") or "")
+
+
+def _checked_app(app: object) -> dict:
+    chosen = DEMO_APP if app is None else app
+    if not isinstance(chosen, dict):
+        raise ServiceError(400, EXE_UNDER_DIST)
+    exe = chosen.get("exe")
+    process = chosen.get("process")
+    if not isinstance(exe, str) or _EXE_UNDER_DIST.fullmatch(exe) is None or ".." in exe:
+        raise ServiceError(400, EXE_UNDER_DIST)
+    if not isinstance(process, str) or process.strip() == "" or any(mark in process for mark in "\\/:."):
+        raise ServiceError(400, EXE_UNDER_DIST)
+    return {"exe": exe, "process": process}
+
+
+def _call_enrich(enrich, contract: dict, trace: object, example: object, settings) -> object:
+    """Call whichever enrich is on the module: the four-argument one, or (contract, settings)."""
+    count = getattr(getattr(enrich, "__code__", None), "co_argcount", 4)
+    if count >= 4:
+        return enrich(contract, trace, example, settings)
+    return enrich(contract, settings)
+
+
+def _kept_rules(rules: object, contract: dict) -> list:
+    names = {
+        field.get("name")
+        for field in contract.get("inputs") or []
+        if isinstance(field, dict) and isinstance(field.get("name"), str)
+    }
+    kept = []
+    for rule in rules or []:
+        if not isinstance(rule, dict):
+            continue
+        field = rule.get("field")
+        if field not in (None, "") and field not in names:
+            continue
+        kept.append(rule)
+    return kept
+
+
+def _string_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _write_json(path: Path, payload: object) -> None:
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def _research_label(research: object) -> str:

@@ -144,14 +144,48 @@ script changed, ignoring the `# Compiled` timestamp line.
 
 ### Teaching
 
-- `teach_start(name, example, title, app)`: refuses if already teaching or the screen is in
-  use (409). Launches the app (no reset), `record_start`, stores the session.
-- `teach_stop()`: `record_stop`, read the trace blob, `learn(...)`.
-- `teach_cancel()`: `record_stop`, ignore errors, drop the session.
-- `learn(name, trace, example, title)`: `analyze`; no steps -> 422 "Nothing was recorded in
-  the application. Was the task done in its window?"; `llm.enrich`; keep old `rules` (whose
-  field still exists) and `words`; write trace, example, contract, script; push if connected.
-  Also used by `apprentice learn` for a saved trace (no VM).
+`teach_start(name, example=None, title="", app=None)` refuses in this order. A bad name is
+400, "Skill names are lower-case letters, digits and underscores, e.g. book_invoice." Already
+teaching is 409, "A demonstration of '<n>' is being recorded already." `screen_user()` not
+empty is 409, "The screen is in use. <sentence> Try again when it is free." The worker not
+connected is 503, "The Windows worker is not connected. Start it on Windows
+(start-worker.cmd), or pair it: apprentice guest pair". An example that was given and is not
+a JSON object is 400, "The example is a JSON object of field names and values."
+
+`app` defaults to the demo application, `{"exe": "dist\\FibuEingang.exe", "process":
+"FibuEingang"}`. The exe must be a relative `dist\\Name.exe` under guest/dist, which is what
+the worker bundle ships. Anything else is 400, "The application exe must be under guest/dist,
+which is what the worker bundle ships." It then sends `launch_app` with `{exe, process,
+reset: false}` and `record_start` with `{process, max_seconds: 900}`. The session `{name,
+example, title, app, started}` is stored only after both succeed. If either command fails,
+no session is stored and the worker error is 503.
+
+`teach_stop()` with no session is 409, "Nothing is being recorded." Otherwise it sends
+`record_stop` (40 s), which returns `{blob}`. It reads `var/blobs/<blob>` as UTF-8, a BOM
+allowed, and parses JSON. A trace that cannot be read is 502, "The recorder's trace could
+not be read: <error>." It then calls `learn` and returns the contract. The session is cleared
+in a `finally`, so a failed stop does not leave the service believing it is still teaching.
+
+`teach_cancel()` with no session returns `{"ok": true}`. Otherwise it sends `record_stop`
+with a 30 s timeout, ignores every error, drops the session, and returns `{"ok": true}`.
+
+`state()["teach"]` is `{name, started}` while teaching, and null otherwise. While teaching,
+the queue loop takes no record.
+
+`learn(name, trace, example=None, title="")` calls `understand.analyze`. A contract with no
+steps is 422, "Nothing was recorded in the application. Was the task done in its window?"
+It then calls `llm.enrich` when the model is on and that function exists. When the model is
+off, or `enrich` does not exist, it skips the call and adds "Model reading skipped:
+<reason>." If `skills/<name>/skill.json` already exists, its `rules` are kept, except a rule
+whose `field` is no longer one of the inputs. A rule with no field is always kept. Its
+`words` are kept as they are. `answers` and the codes in `taught_by_person` are not kept. It
+compiles before it writes anything, so a contract that does not compile leaves the old skill
+untouched and answers 400 with the compiler's message. It forgets the pushed copy of that
+skill. It pushes the new script only when the worker is connected, and a failed push is a
+note, not an error. It writes `trace.json`, then `example.json` only when an example was
+given, then `skill.json` (UTF-8, indent 2, non-ASCII kept), then `run.ps1` (UTF-8 with a
+BOM). It returns the contract with `notes`: the contract's own notes, then the model note.
+`apprentice learn` calls this on a saved trace, with no worker connected.
 
 ### Screen guard: `screen_user()`
 
@@ -271,8 +305,12 @@ whatever it says.
 - `guest_exec(command)`: wraps the PowerShell in a script that captures all output streams
   (and an `ERROR:` line with the stack on exception), writes a result JSON, sends it with
   `put_file var\dev\exec.ps1` and runs it with `run_script`. Developer tool only.
-- `guest_update()`: refused while the screen is in use; `update`, then waits up to 60 s for
-  a new boot id; "The worker took the new files but did not come back" otherwise.
+- `guest_update()`: when `screen_user()` is not empty, or a demonstration is being recorded,
+  409 "The screen is in use. <sentence> Try again when it is free." When the worker is not
+  connected, 503 with the same sentence as `teach_start`. It sends `update` (120 s), then
+  waits up to 60 s for a boot id different from the one before. Otherwise 504 "The worker
+  took the new files but did not come back. Look at the worker window in Windows
+  (start-worker.cmd)." It returns `{"ok": true, "boot": <new>}`.
 - `list_skills` is sorted by folder name. Each entry is `{name, title, description, inputs,
   steps, created, engine}`. `inputs` counts fields whose role is not `check`. `engine`
   comes from `understanding.engine`. `skill_detail` is `{spec, script, schema, example}`.
@@ -418,12 +456,12 @@ Grok Build finds it through `.grok/config.toml`: `[mcp_servers.apprentice]` with
 | Command | Purpose |
 | --- | --- |
 | `serve [--port]` | uvicorn on `0.0.0.0:<port>`, log level warning |
-| `build` | `dotnet build -c Release` of `guest/legacy_app` and `guest/recorder` -> `guest/dist/*.exe` |
+| `build` | `dotnet build -c Release -nologo -v q` in `guest/legacy_app` and `guest/recorder` when that folder has a `.csproj`. A folder without one prints "guest/<folder>: no project yet, skipped." The recorder has none until issue #14. The first failure prints the compiler output and exits 1. Without the `dotnet` command it prints "The dotnet SDK is not installed. macOS: brew install dotnet. Windows: winget install Microsoft.DotNet.SDK.8" and exits 1. Success prints "built:" and the sorted `.exe` names in `guest/dist` |
 | `guest pair` | POST `{}` to `http://127.0.0.1:<port>/guest/dev/pairing` with the token header (300 s timeout). Prints "Pairing is open for N minutes, for one use.", then `irm http://<host>:<port>/p \| iex`, one line per allowed non-loopback network, most recently found first, with a hint to try the next line if one cannot connect, and a hint that the worker later starts from `start-worker.cmd`. The CLI adds the token header itself on every `/guest/` path. An HTTP error exits with `<status>: <body>` |
-| `guest update` | send the Windows files and restart the worker |
-| `guest exec "<ps>"` | run PowerShell in the worker, print its output |
+| `guest update` | POST `{}` to `/guest/dev/update`. Success prints "Worker updated and back (boot <first 8 chars>)." A refusal prints the detail sentence and exits 1 |
+| `guest exec "<ps>" [--timeout S]` | POST to the existing `/guest/dev/exec` route and print the output exactly. An error prints the detail sentence and exits 1. The client waits for the given timeout plus 30 s, or 150 s when no timeout is given |
 | `guest status` | whether the worker is connected, and the host addresses it can be reached on (do not paste its output publicly) |
-| `learn SKILL [--trace] [--example]` | rebuild a skill from a saved trace (defaults: the skill's own files); prints fields, steps, engine, notes |
+| `learn SKILL [--trace FILE] [--example FILE] [--title TEXT]` | rebuild a skill on this machine, with no worker connected. The trace defaults to `skills/SKILL/trace.json`. The example defaults to `skills/SKILL/example.json` when that file exists. A missing trace prints "No saved trace for 'SKILL'. Give one with --trace FILE." and exits 1. It prints one line per input, `name -> <label> (<automation_id>): <chain>`, using `transforms.describe_chain` when that exists, otherwise the op names. Then `steps: N`, `engine: <understanding.engine>`, and each note as `note: ...`. If the service is up and a record is being entered, it refuses with "A record is being entered; run learn when the queue is idle." If the service is down, it goes on and does not print the start sentence |
 | `selftest [--no-deploy] [--style mouse\|keys\|hasty\|typos]` | end-to-end on the real guest (section 8) |
 | `mcp` | the stdio server; `--list` tools as an agent sees them (name, description, each property with required/optional and type or enum); `--call TOOL [json or file.json]` |
 | `connect SKILL` | for a caller: curl for `/run` with the example, `/batch`, OpenAPI URL, the MCP config line and tool name, outcomes, known rules |
@@ -438,8 +476,14 @@ Grok Build finds it through `.grok/config.toml`: `[mcp_servers.apprentice]` with
 | `lab rule SKILL --record ID --says "..." [--meaning] [--id] [--field]` | add or annotate a rule with evidence |
 | `lab describe SKILL [--title] [--description] [--set f="meaning"]` | change words only |
 
+`apprentice --help` lists serve, build, guest and learn, in that order. With no command, the
+help is printed and the process exits 2.
+
 All lab and guest commands go through the HTTP service (they exit with "The service is not
-running on port N ... Start it: apprentice serve" if it is down).
+running on port N. Start it: apprentice serve" if it is down). `guest update` and
+`guest exec` print an HTTP error's detail sentence, not the raw JSON, and exit 1.
+`guest pair` and `guest status` still print `<status>: <body>`. `learn` does not need the
+service: when it is down, learn continues.
 
 ---
 
