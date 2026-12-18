@@ -124,7 +124,20 @@
     border-radius: 6px;
     padding: 9px 11px;
   }
-  select { font: 500 13.5px/1.4 var(--sans); padding: 8px 10px; }
+  /* Own chevron: the native one sits against the border. */
+  select {
+    font: 500 13.5px/1.4 var(--sans);
+    height: 38px;
+    padding: 0 40px 0 12px;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxMCcgaGVpZ2h0PSc2JyB2aWV3Qm94PScwIDAgMTAgNic+PHBhdGggZD0nTTEgMWw0IDQgNC00JyBmaWxsPSdub25lJyBzdHJva2U9JyM5YTlhOWYnIHN0cm9rZS13aWR0aD0nMS41JyBzdHJva2UtbGluZWNhcD0ncm91bmQnIHN0cm9rZS1saW5lam9pbj0ncm91bmQnLz48L3N2Zz4=);
+    background-position: right 14px center;
+    background-size: 10px 6px;
+    background-repeat: no-repeat;
+    cursor: pointer;
+  }
+  * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
   input[type="text"]:hover, select:hover, textarea:hover { border-color: #3a3a40; }
   input[type="text"]:focus, select:focus, textarea:focus { border-color: #5a5a61; }
   ::placeholder { color: var(--faint); }
@@ -229,6 +242,12 @@
   }
   .tabs button:not(:disabled):hover { background: transparent; color: var(--ink); border-color: transparent; }
   .tabs button.on, .tabs button.on:not(:disabled):hover { color: var(--ink); border-bottom-color: var(--ink); background: transparent; }
+  /* Copy belongs to the tab before it: a small chip, not another tab. */
+  .tabs button.copy, .tabs button.copy:not(:disabled):hover {
+    align-self: center; height: 20px; padding: 0 6px; margin: 0 6px 8px -12px;
+    border: 1px solid var(--line-strong); border-radius: 4px; font-size: 11px; color: var(--faint);
+  }
+  .tabs button.copy:not(:disabled):hover { color: var(--ink); }
   pre, textarea.mono {
     font: 12px/1.6 var(--mono);
     white-space: pre-wrap;
@@ -970,13 +989,14 @@
       if (index === 0) button.className = "on";
       pair[1].hidden = index !== 0;
       button.addEventListener("click", function () {
-        tabs.querySelectorAll("button").forEach(function (item) { item.className = ""; });
+        tabs.querySelectorAll("button").forEach(function (item) { item.className = item.classList.contains("copy") ? "copy" : ""; });
         button.className = "on";
         [scriptPane, contractPane, apiPane].forEach(function (pane) { pane.hidden = true; });
         pair[1].hidden = false;
       });
       var copy = document.createElement("button");
       copy.type = "button";
+      copy.className = "copy";
       copy.textContent = "Copy";
       copy.addEventListener("click", function () {
         var value = index === 2 ? curl.textContent : pair[1].querySelector("textarea").value;
@@ -1017,7 +1037,9 @@
     if (rule.what) bits.push(rule.what);
     if (rule.tried && typeof rule.tried === "object") {
       Object.keys(rule.tried).forEach(function (key) {
-        bits.push(key + " = " + rule.tried[key]);
+        var shown = String(rule.tried[key]);
+        if (shown.length > 48) shown = shown.slice(0, 45) + "\u2026";
+        bits.push(key + " = " + shown);
       });
     }
     return bits.join("; ");
