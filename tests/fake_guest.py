@@ -33,6 +33,11 @@ SUPPLIERS = {
 }
 COST_CENTRES = {"1000", "2000", "3100", "4200"}
 W101 = "W101: Betrag über Freigabegrenze (10.000,00).\r\nTrotzdem buchen?"
+# A valid 1x1 PNG, for the screenshot command.
+TINY_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+)
 
 
 class FakeGuest:
@@ -55,8 +60,6 @@ class FakeGuest:
         self.recording = False
         self.trace_bytes: bytes | None = None
         self.update_returns = True
-        self.script_delay = 0.0
-        self.launches: list[dict] = []
         self.narrate = False
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
@@ -171,7 +174,6 @@ class FakeGuest:
             self.scripts[str(args.get("path") or "")] = str(args.get("content") or "")
             return True, {"ok": True}, None
         if kind == "launch_app":
-            self.launches.append(dict(args))
             if args.get("reset"):
                 self.reset_app()
             return True, {"ok": True, "reset": bool(args.get("reset"))}, None
@@ -193,20 +195,19 @@ class FakeGuest:
                 timer.start()
             return True, {"updated": True, "bytes": 0}, None
         if kind == "inspect":
+            snapshot = json.loads(_DEFAULT_TRACE.read_text(encoding="utf-8"))["initial"]
             name = f"inspect-{command['id']}.json"
-            self._upload(name, json.dumps(_screen_snapshot(), ensure_ascii=False).encode("utf-8"))
+            self._upload(name, json.dumps(snapshot).encode("utf-8"))
             return True, {"blob": name}, None
         if kind == "screenshot":
             name = f"shot-{command['id']}.png"
-            self._upload(name, _tiny_png())
+            self._upload(name, TINY_PNG)
             return True, {"blob": name}, None
         if kind == "run_script":
             if self.fail_script:
                 message = self.fail_script
                 self.fail_script = None
                 return False, None, message
-            if self.script_delay:
-                self._halt.wait(self.script_delay)
             return True, _book(args, self), None
         return False, None, f"The simulated worker has no command '{kind}'."
 
@@ -398,42 +399,6 @@ def _outcome(values: dict, answers: list, guest: FakeGuest) -> dict:
         "data": {"reference": reference},
         "log": [],
     }
-
-
-HIDDEN_CONTROL = "Hidden1"
-
-
-def _screen_snapshot() -> dict:
-    """The saved trace's first screen, plus one control with no size (offscreen)."""
-    trace = json.loads(_DEFAULT_TRACE.read_text(encoding="utf-8-sig"))
-    snapshot = trace["initial"]
-    snapshot["windows"][0]["controls"].append(
-        {
-            "key": f"main/{HIDDEN_CONTROL}",
-            "automation_id": HIDDEN_CONTROL,
-            "name": "Versteckt",
-            "control_type": "Edit",
-            "rect": [0, 0, 0, 0],
-            "enabled": True,
-            "offscreen": True,
-            "value": "",
-        }
-    )
-    return snapshot
-
-
-def _tiny_png() -> bytes:
-    """A valid 1x1 white PNG."""
-    import struct
-    import zlib
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
-
-    header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
-    pixels = zlib.compress(b"\x00\xff\xff\xff")
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 
 def _rejected(message: str) -> dict:

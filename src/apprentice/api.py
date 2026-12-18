@@ -440,31 +440,32 @@ def create_app(
     def reject_skill_put(name: str) -> Response:
         return JSONResponse({"detail": "Method Not Allowed"}, status_code=405)
 
+    @app.get("/api/skills/{name}/openapi.json")
+    def skill_openapi(name: str, request: Request) -> dict:
+        base = str(request.base_url).rstrip("/")
+        return request.app.state.core.openapi(name, base)
+
     @app.post("/api/skills/{name}/research")
-    async def research_start(name: str, request: Request):
+    async def research_skill(name: str, request: Request) -> dict:
         payload = _object_body(await request.body())
-        return await request.app.state.core.research_start(name, payload.get("only"))
+        return request.app.state.core.research_start(name, payload.get("only"))
 
     @app.post("/api/skills/{name}/rules")
-    async def add_rule(name: str, request: Request):
+    async def add_rule(name: str, request: Request) -> dict:
         payload = _object_body(await request.body())
         return request.app.state.core.add_rule(name, payload)
 
     @app.post("/api/skills/{name}/describe")
-    async def describe(name: str, request: Request):
+    async def describe_skill(name: str, request: Request) -> dict:
         payload = _object_body(await request.body())
         return request.app.state.core.describe(name, payload)
 
-    @app.get("/api/skills/{name}/openapi.json")
-    def skill_openapi(name: str, request: Request) -> dict:
-        return request.app.state.core.openapi(name, str(request.base_url))
-
     @app.get("/api/lab/screen")
-    async def lab_screen(request: Request, process: str | None = None):
-        return await request.app.state.core.screen(process)
+    async def lab_screen(request: Request) -> dict:
+        return await request.app.state.core.screen()
 
     @app.post("/api/lab/screenshot")
-    async def lab_screenshot(request: Request):
+    async def lab_screenshot(request: Request) -> dict:
         return await request.app.state.core.screenshot()
 
     @app.post("/api/skills/{name}/run")

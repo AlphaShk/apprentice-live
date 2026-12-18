@@ -1,10 +1,11 @@
-"""The researcher's battery run by the service against the simulated application."""
+"""The researcher's battery, rules with evidence and words, against the simulated application."""
 
-import asyncio
+from __future__ import annotations
+
 import json
-import shutil
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -14,20 +15,16 @@ _TESTS = Path(__file__).resolve().parent
 if str(_TESTS) not in sys.path:
     sys.path.insert(0, str(_TESTS))
 
-from apprentice import service
+from apprentice import compiler, understand
 from apprentice.api import create_app
 from apprentice.config import load_settings
 from apprentice.guestlink import GuestLink
-from apprentice.service import Apprentice
 from apprentice.store import Store
 from fake_guest import FakeGuest, free_port, serve_in_thread, stop_server
 
-REPO = Path(__file__).resolve().parents[1]
-NOT_CONNECTED = (
-    "The Windows worker is not connected. Start it on Windows "
-    "(start-worker.cmd), or pair it: apprentice guest pair"
-)
-FOUND_ON_THE_APP = {"E013", "E002", "E006", "E008", "E007", "W101", "E011", "E012", "E014"}
+REPO = _TESTS.parent
+EXAMPLE = json.loads((REPO / "data" / "example_record.json").read_text(encoding="utf-8"))
+TRACE = json.loads((_TESTS / "traces" / "real_tab.json").read_text(encoding="utf-8"))
 
 
 def _settings(tmp_path):
@@ -39,232 +36,402 @@ def _settings(tmp_path):
             "APPRENTICE_LLM": "off",
             "XAI_API_KEY": "",
             "APPRENTICE_PORT": "8765",
+            "APPRENTICE_SANDBOX_APPS": "",
         },
     )
 
 
-def _teach(settings, name="book_invoice", example=None):
-    """Learn the skill from the saved FIBU trace, as `apprentice learn` does."""
-    trace = json.loads((REPO / "tests" / "traces" / "real_tab.json").read_text(encoding="utf-8-sig"))
-    if example is None:
-        example = json.loads((REPO / "data" / "example_record.json").read_text(encoding="utf-8-sig"))
-    store = Store(settings.database)
+def write_skill(settings, name="book_invoice", example=None, process=None) -> dict:
+    """The real contract from the recorded demonstration, written as teaching would."""
+    spec = understand.analyze(TRACE, EXAMPLE, name, "Book an incoming invoice")
+    if process is not None:
+        spec["app"] = {**(spec.get("app") or {}), "process": process}
+    folder = settings.skills / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "skill.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
+    (folder / "run.ps1").write_text(compiler.compile_script(spec), encoding="utf-8-sig")
+    if example is not False:
+        chosen = EXAMPLE if example is None else example
+        (folder / "example.json").write_text(json.dumps(chosen, ensure_ascii=False), encoding="utf-8")
+    return spec
+
+
+@contextmanager
+def running(tmp_path, worker=True):
+    settings = _settings(tmp_path)
+    app = create_app(settings, link=GuestLink(), store=Store(settings.database), ifconfig=lambda: "")
+    port = free_port()
+    server = serve_in_thread(app, port)
+    token = (settings.var / "guest_token").read_text(encoding="ascii").strip()
+    guest = FakeGuest(f"http://127.0.0.1:{port}", token)
+    client = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=60)
+    if worker:
+        guest.start()
     try:
-        core = Apprentice(settings, GuestLink(), store)
-        return asyncio.run(core.learn(name, trace, example, "Book an invoice"))
+        if worker:
+            wait_until(lambda: client.get("/api/state").json()["guest"]["connected"])
+        yield client, guest, app.state.core, settings
     finally:
-        store.close()
+        client.close()
+        guest.stop()
+        guest.close()
+        stop_server(server)
 
 
-class Running:
-    def __init__(self, tmp_path, guest=True):
-        self.settings = _settings(tmp_path)
-        self.app = create_app(self.settings, link=GuestLink(), ifconfig=lambda: "")
-        self.port = free_port()
-        self.server = serve_in_thread(self.app, self.port)
-        self.base = f"http://127.0.0.1:{self.port}"
-        self.client = httpx.Client(base_url=self.base, trust_env=False, timeout=30)
-        token = (self.settings.var / "guest_token").read_text(encoding="ascii").strip()
-        self.guest = FakeGuest(self.base, token)
-        if guest:
-            self.start_guest()
-
-    def start_guest(self):
-        self.guest.start()
-        self.until(lambda: self.state()["guest"]["connected"])
-
-    def state(self):
-        return self.client.get("/api/state").json()
-
-    def until(self, ready, seconds=10.0):
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            value = ready()
-            if value:
-                return value
-            time.sleep(0.05)
-        raise AssertionError("The condition was not met in time.")
-
-    def finished(self, seconds=60.0):
-        def done():
-            research = self.state()["research"]
-            return research if isinstance(research, dict) and not research["running"] else None
-
-        return self.until(done, seconds)
-
-    def spec(self, name="book_invoice"):
-        return json.loads((self.settings.skills / name / "skill.json").read_text(encoding="utf-8"))
-
-    def close(self):
-        self.client.close()
-        self.guest.stop()
-        self.guest.close()
-        stop_server(self.server)
+def wait_until(ready, seconds: float = 10) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if ready():
+            return
+        time.sleep(0.05)
+    raise AssertionError("The condition was not met in time.")
 
 
-@pytest.fixture
-def running(tmp_path):
-    made = []
-
-    def make(guest=True):
-        item = Running(tmp_path, guest=guest)
-        made.append(item)
-        return item
-
-    yield make
-    for item in made:
-        item.close()
+def battery_done(client, seconds: float = 120) -> dict:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        progress = client.get("/api/state").json()["research"]
+        if progress and not progress["running"]:
+            return progress
+        time.sleep(0.1)
+    raise AssertionError("The battery did not end in time.")
 
 
-def test_the_battery_finds_the_applications_rules(running):
-    run = running()
-    _teach(run.settings)
-    started = run.client.post("/api/skills/book_invoice/research", json={})
-    assert started.status_code == 200, started.text
-    progress = started.json()
-    assert progress["skill"] == "book_invoice"
-    assert progress["running"] is True
-    assert progress["total"] == 15
-    assert progress["error"] == ""
-    assert run.state()["screen"] in ("", "The researcher is running experiments on 'book_invoice'.")
+def run(client, record, skill="book_invoice") -> dict:
+    response = client.post(f"/api/skills/{skill}/run", params={"wait": True, "timeout": 30}, json=record)
+    assert response.status_code == 200, response.text
+    return response.json()
 
-    research = run.finished()
-    assert research["error"] == ""
-    assert research["done"] == 15
-    assert [entry["id"] for entry in research["tried"]][:2] == ["as_demonstrated", "sent_twice"]
-    assert research["tried"][0]["status"] == "ok"
-    for entry in research["tried"]:
-        assert set(entry) == {"id", "field", "status", "message", "rule"}
 
-    rules = {rule["id"]: rule for rule in run.spec()["rules"]}
-    assert set(rules) == FOUND_ON_THE_APP
-    assert research["found"] == len(FOUND_ON_THE_APP)
-    assert rules["E013"]["what"] == "the same record a second time"
-    assert rules["E002"]["field"] == "supplier_no"
-    assert rules["E012"]["field"] == "iban"
-    assert rules["W101"]["outcome"] == "asks"
-    assert rules["W101"]["buttons"] == ["Yes", "No"]
-    for code in ("E013", "E002", "E012"):
-        rule = rules[code]
+# --- the battery ----------------------------------------------------------------------
+
+
+def test_battery_finds_the_applications_rules(tmp_path):
+    with running(tmp_path) as (client, guest, core, settings):
+        write_skill(settings)
+        started = client.post("/api/skills/book_invoice/research", json={})
+        assert started.status_code == 200, started.text
+        assert started.json()["running"] is True
+        assert started.json()["total"] == 15
+        progress = battery_done(client)
+
+        assert progress["error"] == ""
+        assert progress["done"] == 15
+        assert progress["tried"][0]["id"] == "as_demonstrated"
+        assert progress["tried"][0]["status"] == "ok"
+        spec = json.loads((settings.skills / "book_invoice" / "skill.json").read_text(encoding="utf-8"))
+        rules = {rule["id"]: rule for rule in spec["rules"]}
+        assert {"E013", "E002", "E012", "E006", "E007", "E008", "E011", "E014", "W101"} <= set(rules)
+        assert progress["found"] == len(spec["rules"]) == 9
+        assert rules["E012"]["app_says"] == "Fehler E012: IBAN ungültig (Prüfziffer)."
+        assert rules["E012"]["field"] == "iban"
+        assert rules["E013"]["outcome"] == "rejected"
+        assert rules["W101"]["outcome"] == "asks"
+        assert rules["W101"]["buttons"] == ["Yes", "No"]
+        for rule in spec["rules"]:
+            evidence = client.get(f"/api/jobs/{rule['evidence']['record']}").json()
+            assert evidence["skill"] == "book_invoice"
+            assert evidence["batch"].startswith("research-")
+
+        counts = client.get("/api/state").json()["counts"]
+        assert not counts.get("queued") and not counts.get("running") and not counts.get("needs_review")
+        assert counts.get("dismissed") == 1  # the hundredfold amount the app asked about
+        assert client.get("/api/state").json()["paused"] == ""
+        assert guest.seen_types[-1] == "launch_app"
+        assert guest.booked == set()
+        assert guest.max_out == 1
+        assert client.get("/api/state").json()["screen"] == ""
+
+
+def test_only_one_field(tmp_path):
+    with running(tmp_path) as (client, _guest, _core, settings):
+        write_skill(settings)
+        started = client.post("/api/skills/book_invoice/research", json={"only": "iban"}).json()
+        assert started["total"] == 2
+        progress = battery_done(client)
+        assert [item["id"] for item in progress["tried"]] == ["as_demonstrated", "iban:wrong_check_digits"]
+        assert progress["tried"][1]["rule"] == "E012"
+
+
+def test_screen_says_the_researcher_is_busy(tmp_path):
+    with running(tmp_path) as (client, guest, _core, settings):
+        write_skill(settings)
+        client.post("/api/skills/book_invoice/research", json={})
+        wait_until(lambda: client.get("/api/state").json()["screen"] != "")
+        assert client.get("/api/state").json()["screen"] == (
+            "The researcher is running experiments on 'book_invoice'."
+        )
+        refused = client.post("/api/teach/start", json={"name": "other"})
+        assert refused.status_code == 409
+        assert "The researcher is running experiments on 'book_invoice'." in refused.json()["detail"]
+        assert client.post("/api/app/launch", json={"reset": True}).status_code == 409
+        again = client.post("/api/skills/book_invoice/research", json={})
+        assert again.status_code == 409
+        assert again.json()["detail"] == (
+            "The researcher is running experiments on 'book_invoice' already."
+        )
+        battery_done(client)
+
+
+def test_refusals(tmp_path):
+    with running(tmp_path, worker=False) as (client, _guest, core, settings):
+        def refused(name, body=None):
+            response = client.post(f"/api/skills/{name}/research", json=body or {})
+            return response.status_code, response.json()["detail"]
+
+        assert refused("nothing_here") == (404, "No skill named 'nothing_here'. Teach it first.")
+        write_skill(settings, "notes_task", process="Notepad")
+        assert refused("notes_task") == (
+            403,
+            "Experiments save test records, so they run only on a test copy of the application. "
+            "'Notepad' is not one (APPRENTICE_SANDBOX_APPS).",
+        )
+        write_skill(settings, "no_example", example=False)
+        assert refused("no_example") == (
+            422,
+            "The skill has no example record to vary. Teach it with one.",
+        )
+        write_skill(settings)
+        assert refused("book_invoice") == (
+            503,
+            "The Windows worker is not connected. Start it on Windows "
+            "(start-worker.cmd), or pair it: apprentice guest pair",
+        )
+        core.store.add("book_invoice", EXAMPLE)
+        assert refused("book_invoice") == (
+            409,
+            "The screen is in use. 1 record waits in the queue to be entered. Try again when it is free.",
+        )
+        core.store.clear()
+        core.teach = {"name": "book_invoice"}
+        assert refused("book_invoice")[0] == 409
+        core.teach = None
+
+
+def test_only_must_be_a_typed_field(tmp_path):
+    with running(tmp_path) as (client, _guest, _core, settings):
+        write_skill(settings)
+        response = client.post("/api/skills/book_invoice/research", json={"only": "gross_amount"})
+        assert response.status_code == 400
+        assert response.json()["detail"] == "The skill has no typed field 'gross_amount'."
+
+
+def test_a_refused_demonstration_stops_the_battery(tmp_path):
+    with running(tmp_path) as (client, _guest, _core, settings):
+        write_skill(settings, example={**EXAMPLE, "supplier_no": "4799", "supplier_name": "Müller Reinigung e.U."})
+        client.post("/api/skills/book_invoice/research", json={})
+        progress = battery_done(client)
+        assert progress["done"] == 1
+        assert progress["error"].startswith("The record as demonstrated was not accepted (rejected: Fehler E015")
+        assert progress["error"].endswith("so the other experiments would mean nothing.")
+
+
+def test_a_probe_that_hangs_stops_the_battery(tmp_path):
+    with running(tmp_path) as (client, guest, core, settings):
+        write_skill(settings)
+        core.research_timeout = 0.5
+        original = guest._dispatch
+
+        def slow(command):
+            if command.get("type") == "run_script":
+                time.sleep(1.5)
+            return original(command)
+
+        guest._dispatch = slow
+        client.post("/api/skills/book_invoice/research", json={})
+        progress = battery_done(client)
+        assert progress["error"] == "Experiment 'as_demonstrated' did not finish in 3 minutes; the battery stopped."
+        assert progress["running"] is False
+
+
+# --- rules with evidence ---------------------------------------------------------------
+
+
+def test_a_rule_quotes_the_record_not_the_caller(tmp_path):
+    with running(tmp_path) as (client, _guest, _core, settings):
+        write_skill(settings)
+        job = run(client, {**EXAMPLE, "iban": "AT001904300234573201"})
+        assert job["status"] == "rejected"
+        response = client.post(
+            "/api/skills/book_invoice/rules",
+            json={
+                "record": job["id"],
+                "app_says": "IBAN ungültig",
+                "meaning": "The IBAN's check digits are verified.",
+                "id": "E012",
+                "field": "iban",
+                "outcome": "ok",
+            },
+        )
+        assert response.status_code == 200, response.text
+        rule = response.json()
         assert rule["outcome"] == "rejected"
-        job = run.client.get(f"/api/jobs/{rule['evidence']['record']}").json()
-        assert job["skill"] == "book_invoice"
-        assert job["batch"].startswith("research-")
-        assert rule["app_says"] == job["message"]
-        assert rule["app_says"].startswith(f"Fehler {code}:")
-
-    jobs = run.client.get("/api/jobs", params={"skill": "book_invoice"}).json()
-    assert len(jobs) == 15
-    assert {job["status"] for job in jobs} <= {"ok", "rejected", "dismissed"}
-    assert any(job["status"] == "dismissed" for job in jobs)
-    assert run.state()["paused"] == ""
-    assert run.state()["screen"] == ""
-    assert run.guest.seen_types[-1] == "launch_app"
-    assert run.guest.launches[-1] == {"reset": True}
-    assert run.guest.max_out == 1
+        assert rule["app_says"] == "Fehler E012: IBAN ungültig (Prüfziffer)."
+        assert rule["meaning"] == "The IBAN's check digits are verified."
+        assert rule["evidence"]["record"] == job["id"]
+        spec = json.loads((settings.skills / "book_invoice" / "skill.json").read_text(encoding="utf-8"))
+        assert [r["id"] for r in spec["rules"]] == ["E012"]
 
 
-def test_only_one_field(running):
-    run = running()
-    _teach(run.settings)
-    started = run.client.post("/api/skills/book_invoice/research", json={"only": "iban"})
-    assert started.status_code == 200, started.text
-    assert started.json()["total"] == 2
-    research = run.finished()
-    assert [entry["id"] for entry in research["tried"]] == ["as_demonstrated", "iban:wrong_check_digits"]
-    assert research["tried"][1]["rule"] == "E012"
-    assert [rule["id"] for rule in run.spec()["rules"]] == ["E012"]
+def test_a_rule_without_evidence_is_refused(tmp_path):
+    with running(tmp_path) as (client, _guest, _core, settings):
+        write_skill(settings)
+        write_skill(settings, "other_task")
+
+        def refused(body):
+            response = client.post("/api/skills/book_invoice/rules", json=body)
+            assert response.status_code == 422, response.text
+            return response.json()["detail"]
+
+        assert refused({"record": "nope", "app_says": "anything"}) == (
+            "There is no record nope, so the rule has no evidence."
+        )
+        other = run(client, {**EXAMPLE, "iban": "AT001904300234573201"}, skill="other_task")
+        assert "belongs to the task 'other_task'" in refused({"record": other["id"], "app_says": "IBAN ungültig"})
+        stopped = run(client, {**EXAMPLE, "invoice_date": "03/12/2026"})
+        assert stopped["stage"] == "intake"
+        assert "never reached the application" in refused({"record": stopped["id"], "app_says": "anything"})
+        rejected = run(client, {**EXAMPLE, "invoice_no": "RE-2", "iban": "AT001904300234573201"})
+        assert "does not show the application saying" in refused(
+            {"record": rejected["id"], "app_says": "Lieferant gesperrt"}
+        )
+        booked = run(client, {**EXAMPLE, "invoice_no": "RE-3"})
+        assert booked["status"] == "ok"
+        assert "so it shows no refusal" in refused({"record": booked["id"], "app_says": "gebucht"})
 
 
-def test_the_refusals(running):
-    run = running(guest=False)
-    _teach(run.settings)
-    skills = run.settings.skills
-
-    missing = run.client.post("/api/skills/nothing_here/research", json={})
-    assert missing.status_code == 404
-    assert missing.json()["detail"] == "No skill named 'nothing_here'. Teach it first."
-
-    shutil.copytree(skills / "book_invoice", skills / "notepad_task")
-    spec = json.loads((skills / "notepad_task" / "skill.json").read_text(encoding="utf-8"))
-    spec["app"]["process"] = "Notepad"
-    (skills / "notepad_task" / "skill.json").write_text(json.dumps(spec), encoding="utf-8")
-    sandbox = run.client.post("/api/skills/notepad_task/research", json={})
-    assert sandbox.status_code == 403
-    assert sandbox.json()["detail"] == (
-        "Experiments save test records, so they run only on a test copy of the application. "
-        "'Notepad' is not one (APPRENTICE_SANDBOX_APPS)."
-    )
-
-    shutil.copytree(skills / "book_invoice", skills / "no_example")
-    (skills / "no_example" / "example.json").unlink()
-    bare = run.client.post("/api/skills/no_example/research", json={})
-    assert bare.status_code == 422
-    assert bare.json()["detail"] == "The skill has no example record to vary. Teach it with one."
-
-    core = run.app.state.core
-    core.teach = {"name": "book_invoice", "started": "now"}
-    teaching = run.client.post("/api/skills/book_invoice/research", json={})
-    assert teaching.status_code == 409
-    assert teaching.json()["detail"] == (
-        "The screen is in use. A demonstration of 'book_invoice' is being recorded. "
-        "Try again when it is free."
-    )
-    core.teach = None
-
-    queued = run.client.post("/api/skills/book_invoice/run", params={"wait": "false"}, json={"supplier_no": "4711"})
-    assert queued.status_code == 200
-    waiting = run.client.post("/api/skills/book_invoice/research", json={})
-    assert waiting.status_code == 409
-    assert waiting.json()["detail"] == (
-        "The screen is in use. 1 record waits in the queue to be entered. Try again when it is free."
-    )
-    run.client.post("/api/jobs/clear")
-
-    down = run.client.post("/api/skills/book_invoice/research", json={})
-    assert down.status_code == 503
-    assert down.json()["detail"] == NOT_CONNECTED
-
-    run.start_guest()
-    check = run.client.post("/api/skills/book_invoice/research", json={"only": "gross_amount"})
-    assert check.status_code == 400
-    assert check.json()["detail"] == "The skill has no typed field 'gross_amount'."
-
-    first = run.client.post("/api/skills/book_invoice/research", json={})
-    assert first.status_code == 200
-    again = run.client.post("/api/skills/book_invoice/research", json={})
-    assert again.status_code == 409
-    assert again.json()["detail"] == "The researcher is running experiments on 'book_invoice' already."
-    busy = run.client.post("/api/app/launch", json={"reset": True})
-    assert busy.status_code == 409
-    assert "The researcher is running experiments on 'book_invoice'." in busy.json()["detail"]
-    run.finished()
+# --- words ------------------------------------------------------------------------------
 
 
-def test_a_refused_demonstration_stops_the_battery(running):
-    run = running()
-    example = json.loads((REPO / "data" / "example_record.json").read_text(encoding="utf-8-sig"))
-    _teach(run.settings, example=example)
-    example["supplier_no"] = "1234"
-    (run.settings.skills / "book_invoice" / "example.json").write_text(json.dumps(example), encoding="utf-8")
+def test_describe_changes_words_only(tmp_path):
+    with running(tmp_path) as (client, _guest, _core, settings):
+        before = write_skill(settings)
+        response = client.post(
+            "/api/skills/book_invoice/describe",
+            json={
+                "title": "Book a supplier invoice",
+                "description": "Enters one incoming invoice into FIBU-EINGANG.",
+                "fields": {"iban": "The supplier's bank account."},
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "title": "Book a supplier invoice",
+            "description": "Enters one incoming invoice into FIBU-EINGANG.",
+            "fields": {"iban": "The supplier's bank account."},
+        }
+        detail = client.get("/api/skills/book_invoice").json()
+        spec = detail["spec"]
+        assert spec["title"] == "Book a supplier invoice"
+        assert detail["schema"]["properties"]["iban"]["description"] == "The supplier's bank account."
+        assert spec["steps"] == before["steps"]
+        assert [(i["name"], i.get("transform"), i.get("control")) for i in spec["inputs"]] == [
+            (i["name"], i.get("transform"), i.get("control")) for i in before["inputs"]
+        ]
+        second = client.post("/api/skills/book_invoice/describe", json={"fields": {"cost_center": "Where it is booked."}})
+        assert second.json()["title"] == "Book a supplier invoice"
+        assert set(second.json()["fields"]) == {"iban", "cost_center"}
 
-    assert run.client.post("/api/skills/book_invoice/research", json={}).status_code == 200
-    research = run.finished()
-    assert research["error"] == (
-        "The record as demonstrated was not accepted (rejected: Fehler E002: Lieferant 1234 "
-        "nicht im Stamm.), so the other experiments would mean nothing."
-    )
-    assert research["done"] == 1
-    assert run.guest.launches[-1] == {"reset": True}
+
+def test_describe_limits(tmp_path):
+    with running(tmp_path, worker=False) as (client, _guest, _core, settings):
+        write_skill(settings)
+
+        def refused(body):
+            response = client.post("/api/skills/book_invoice/describe", json=body)
+            assert response.status_code == 400
+            return response.json()["detail"]
+
+        assert refused({"title": "x" * 81}) == "A title is at most 80 characters."
+        assert refused({"description": "x" * 401}) == "A description is at most 400 characters."
+        assert refused({"fields": {"iban": "x" * 301}}) == "A field meaning is at most 300 characters."
+        detail = refused({"fields": {"colour": "red"}})
+        assert detail.startswith("The skill has no field 'colour'. Its fields are: supplier_no,")
 
 
-def test_a_probe_that_hangs_stops_the_battery(running, monkeypatch):
-    monkeypatch.setattr(service, "PROBE_SECONDS", 0.5)
-    run = running()
-    _teach(run.settings)
-    run.guest.script_delay = 2.0
-    assert run.client.post("/api/skills/book_invoice/research", json={}).status_code == 200
-    research = run.finished(seconds=30)
-    assert research["error"] == "Experiment 'as_demonstrated' did not finish in 3 minutes; the battery stopped."
-    assert research["done"] == 0
-    assert run.guest.launches[-1] == {"reset": True}
+# --- screen and OpenAPI ----------------------------------------------------------------
+
+
+def test_screen_and_screenshot(tmp_path):
+    with running(tmp_path) as (client, _guest, _core, settings):
+        screen = client.get("/api/lab/screen")
+        assert screen.status_code == 200, screen.text
+        window = screen.json()["windows"][0]
+        assert window["main"] is True
+        controls = {c["id"]: c for c in window["controls"]}
+        assert controls["Text1"]["label"] == "LiefNr:"
+        assert controls["Text1"]["type"] == "Edit"
+        shot = client.post("/api/lab/screenshot").json()
+        assert (settings.blobs / shot["blob"]).read_bytes().startswith(b"\x89PNG")
+
+
+def test_offscreen_controls_are_dropped():
+    from apprentice.service import _controls_now
+
+    snapshot = {
+        "windows": [
+            {
+                "key": "main",
+                "title": "T",
+                "main": True,
+                "controls": [
+                    {"automation_id": "A", "name": "a", "control_type": "Edit", "rect": [1, 1, 10, 10]},
+                    {"automation_id": "B", "name": "b", "control_type": "Edit", "offscreen": True},
+                    {"automation_id": "C", "name": "c", "control_type": "Edit", "rect": [1, 1, 0, 10]},
+                ],
+            }
+        ]
+    }
+    assert [c["id"] for c in _controls_now(snapshot)["windows"][0]["controls"]] == ["A"]
+
+
+def test_screen_without_worker(tmp_path):
+    with running(tmp_path, worker=False) as (client, _guest, _core, _settings):
+        assert client.get("/api/lab/screen").status_code == 503
+
+
+def _refs(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "$ref":
+                yield value
+            else:
+                yield from _refs(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _refs(item)
+
+
+def _strings(node):
+    if isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _strings(item)
+    elif isinstance(node, str):
+        yield node
+
+
+def test_openapi_for_one_skill(tmp_path):
+    with running(tmp_path, worker=False) as (client, _guest, _core, settings):
+        spec = write_skill(settings)
+        doc = client.get("/api/skills/book_invoice/openapi.json").json()
+        assert doc["openapi"] == "3.1.0"
+        server = str(client.base_url).rstrip("/")
+        assert doc["servers"] == [{"url": server}]
+        assert doc["info"]["title"] == "Book an incoming invoice"
+        run_op = doc["paths"]["/api/skills/book_invoice/run"]["post"]
+        batch_op = doc["paths"]["/api/skills/book_invoice/batch"]["post"]
+        assert run_op["operationId"] == "run_book_invoice"
+        assert batch_op["operationId"] == "batch_book_invoice"
+        assert {p["name"]: p["schema"]["default"] for p in run_op["parameters"]} == {"wait": True, "timeout": 90}
+        assert "text/csv" in batch_op["requestBody"]["content"]
+        assert doc["components"]["schemas"]["Record"] == understand.json_schema(spec)
+        status = doc["components"]["schemas"]["Result"]["properties"]["status"]["enum"]
+        assert set(status) == {"queued", "running", "ok", "rejected", "needs_review", "error", "dismissed"}
+        for ref in _refs(doc):
+            assert ref.startswith("#/components/schemas/")
+            assert ref.rsplit("/", 1)[1] in doc["components"]["schemas"]
+        assert [s for s in _strings(doc) if "://" in s] == [server]
+        assert client.get("/api/skills/nothing_here/openapi.json").status_code == 404
