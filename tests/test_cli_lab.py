@@ -57,6 +57,8 @@ class FakeService:
             return 200, json.dumps({"spec": self.spec, "example": EXAMPLE, "schema": {}, "script": ""})
         if path.startswith("/api/skills/"):
             return 404, json.dumps({"detail": "No skill named 'other'. Teach it first."})
+        if path == "/guest/dev/exec":
+            return 200, json.dumps({"output": "style keys: status bar shows: Beleg 2026-000001 gebucht.\n"})
         if path.endswith("/dismiss") or path == "/api/app/launch":
             return 200, json.dumps({"ok": True})
         if path == "/api/lab/screen":
@@ -74,11 +76,11 @@ def _main(argv, monkeypatch, service):
     return stopped.value.code
 
 
-def test_help_lists_the_seven_commands(capsys):
+def test_help_lists_the_eight_commands(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     out = capsys.readouterr().out
-    assert "{serve,build,guest,learn,mcp,connect,lab}" in out
+    assert "{serve,build,guest,learn,mcp,connect,lab,selftest}" in out
 
 
 def test_connect_prints_only_local_addresses(monkeypatch, capsys):
@@ -134,9 +136,12 @@ def test_lab_try_keep(monkeypatch):
     assert not any(path.endswith("/dismiss") for _, path, _ in service.calls)
 
 
-def test_lab_person_not_built_yet(monkeypatch, capsys):
-    assert _main(["lab", "person"], monkeypatch, FakeService()) == 1
-    assert capsys.readouterr().err.strip() == "The scripted person is not built yet (issue #15)."
+def test_lab_person_runs_the_scripted_person_in_the_worker(monkeypatch, capsys):
+    service = FakeService()
+    assert _main(["lab", "person", "--style", "keys"], monkeypatch, service) == 0
+    sent = [payload for method, path, payload in service.calls if path == "/guest/dev/exec"]
+    assert sent and sent[0]["command"].endswith("demo_human.ps1' -Style keys")
+    assert "gebucht" in capsys.readouterr().out
 
 
 def test_lab_person_refused_while_the_screen_is_busy(monkeypatch, capsys):
