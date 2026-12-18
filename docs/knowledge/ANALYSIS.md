@@ -325,6 +325,26 @@ JSON and the status decision live in `guest/LegacyUI.psm1` (owner A), see ARCHIT
 Unknown step kind -> `ValueError` (the service calls `compile_script` before saving, so a bad
 contract is never written).
 
+Points the description above leaves open, as built:
+
+- `compile_script(spec, compiled_at=None)` returns the text (CRLF, ending with CRLF);
+  `write_script(spec, path, compiled_at=None)` writes it with the UTF-8 BOM. The header line
+  is `# Compiled: <UTC ISO time>`; the service drops lines starting with `# Compiled`.
+- The prologue also sets `$ErrorActionPreference = 'Stop'` (GUEST.md, generated script prologue).
+- Quoting: PowerShell treats the typographic single quotes U+2018 to U+201B as quote
+  characters too, so they are doubled like `'`. A text with a line break is written as
+  `('first' + "`n" + 'second')`, never with a raw newline inside a string (CR is dropped).
+- A field whose name is not a plain identifier is read as `$v.'cost-center'`.
+- A fixed check value must be on/off/true/false (or a boolean); anything else is `ValueError`.
+  A step bound to a field the contract does not list, a step without its control, a dialog
+  step without a button or key, and a contract without `app.process` are `ValueError` too.
+- `ps_like`: a number is a run of digits with `.`, `,`, `'`, `/`, `-`, no-break space or
+  narrow no-break space between digit groups (`2026-000001`, `12.500,00`, `1 481,40`);
+  a plain space ends it (`12 13 Tage` gives `* * Tage`). Wildcards that follow each other
+  are collapsed; an escaped `` `* `` is literal text and is not.
+- The conversion column and step comments use `transforms.describe_chain`; a check field's
+  row says `(cross-check, not typed)` after it. Ignored fields are listed in the header.
+
 ---
 
 ## 10. The LLM step (`llm.py`, teaching only)
