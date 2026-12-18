@@ -17,7 +17,11 @@ def _isolate(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("XAI_API_KEY", "")
 
 
-def test_build_skips_a_folder_without_a_project(monkeypatch, capsys):
+def test_build_skips_a_folder_without_a_project(monkeypatch, capsys, tmp_path):
+    (tmp_path / "guest" / "legacy_app").mkdir(parents=True)
+    (tmp_path / "guest" / "legacy_app" / "FibuEingang.csproj").write_text("<Project />")
+    (tmp_path / "guest" / "recorder").mkdir()
+    monkeypatch.setattr("apprentice.cli.repo_root", lambda: tmp_path)
     monkeypatch.setattr(shutil, "which", lambda name: "dotnet")
 
     def _run(cmd, **kwargs):

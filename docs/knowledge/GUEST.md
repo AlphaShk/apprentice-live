@@ -83,9 +83,9 @@ result then only carries the blob name. Names used: `inspect-<cmdid>.json`,
 | `put_file` | `path` (relative to root), `content`, `bom` (bool) | creates the folder, writes the text; UTF-8 **with BOM** when `bom` is true (generated scripts), without otherwise; if the path is the UI module itself it re-imports it | `{}` |
 | `launch_app` | `reset` (bool; a missing flag is false) | always FIBU-EINGANG (`guest\dist\FibuEingang.exe`). With `reset`: kill every `FibuEingang` process, wait 400 ms, start the exe with `/reset`. Without: if a window is already up, only bring it to the front, else start it. Wait up to 15 s (200 ms steps) for a main window (`App 'FibuEingang' did not show a window.` otherwise), then activate it | `pid, title` |
 | `close_app` | `process` | `Stop-Process -Force` on all of that name | `closed: true` |
-| `inspect` | | answers `Not built yet.` The worker starts with no recorder executable. Section 3 is what this command will do. | `ok: false` |
-| `record_start` | | answers `Not built yet.` | `ok: false` |
-| `record_stop` | | answers `Not built yet.` | `ok: false` |
+| `inspect` | `process` (default `FibuEingang`) | runs `ApprenticeRecorder inspect` hidden into `var\inspect.json` and uploads it as `inspect-<cmdid>.json`. Exit code 3 becomes "The application ... is not running or shows no window." | `blob` |
+| `record_start` | `process` (default `FibuEingang`), `max_seconds` (default 900) | stops any older recorder, deletes `var\trace.json`, its `.ready` and `var\stop.flag`, starts `ApprenticeRecorder record` hidden and waits up to 20 s for the `.ready` file (the person may start only then). A recorder that exits first is an error with its exit code in words | `recording, pid` |
+| `record_stop` | `cancelled` (bool) | writes `var\stop.flag`, waits up to 30 s for the recorder to exit (it takes a final look first; the host waits 40 s), uploads `var\trace.json` as `trace-<cmdid>.json`. With `cancelled` the trace is deleted instead. No recorder and no trace: "No recording is running." | `blob` (or `cancelled`) |
 | `run_script` | `script` (relative path), `record_json` (string) | writes the record to `var\jobs\<cmdid>.record.json` (UTF-8, no BOM), deletes any old result file, runs the script **in the worker's own process** with `-RecordPath` and `-ResultPath` (`var\jobs\<cmdid>.result.json`), output to `Out-Null`. No result file is an error. If the result names a screenshot file that exists, uploads it as `shot-<cmdid>.png` and deletes it | `json` (the result file's raw text), `screenshot_blob` (name or empty) |
 | `screenshot` | none | full primary screen to PNG (`Save-UiScreenshot`), upload, delete | `blob` |
 | `update` | none | `Invoke-WorkerUpdate`: kill `FibuEingang` and `ApprenticeRecorder`, wait 600 ms, download `<host>/guest/bundle.zip` to `<root>\bundle.zip`, `Expand-Archive -Force` over the root, set the restart flag. The flag is honoured only after the result is posted | `updated, bytes` |
@@ -564,7 +564,13 @@ Take a fresh snapshot, then:
    if it was `touched`. Everything else is `by: app`.
 5. **When**: a person's change is dated by the last key that went into the control, else by
    the action that follows it; never by this look, which comes later and may already show the
-   app's reaction. An effect must not sort in front of its cause.
+   app's reaction. An effect must not sort in front of its cause. The app's changes and window
+   events are dated when the look began, unless an input that can make the app react (a
+   click, Tab, Enter, Esc, Delete, an F-key or a navigation key) was made while the screen was
+   being read: then just after the last such input. Characters typed meanwhile do not count,
+   or a hasty person's next field would sort in front of what the app did on leaving the last
+   one. Dating by the start alone put "LiefNr filled in" before the Tab that caused it;
+   dating by the end alone put it after the next field the hasty person typed.
 6. **Order**: person's changes, then the action, then window events and app changes.
    Event: `{ t, type: change, target, old, new, by: user|app }`. Clear the control's marks.
 7. At a boundary: drop all touched/typed/last-key marks except for pending controls (they stay

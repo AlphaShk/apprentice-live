@@ -268,6 +268,109 @@ function Invoke-WorkerScript($CommandArgs, [string]$CommandId) {
     }
 }
 
+function Get-RecorderExe {
+    $exe = Join-Path $script:Root 'guest\dist\ApprenticeRecorder.exe'
+    if (-not (Test-Path -LiteralPath $exe)) {
+        throw 'The recorder is not installed on Windows. Run make build and make guest-update on the host.'
+    }
+    return $exe
+}
+
+function Get-RecorderProcessName($CommandArgs) {
+    $name = [string](Get-GuestArg $CommandArgs 'process')
+    if ([string]::IsNullOrWhiteSpace($name)) { $name = 'FibuEingang' }
+    return $name
+}
+
+function Get-RecorderExitText([int]$Code, [string]$Name) {
+    if ($Code -eq 3) { return ("The application '{0}' is not running or shows no window." -f $Name) }
+    if ($Code -eq 2) { return 'The recorder did not understand its command line.' }
+    return ('The recorder stopped with exit code {0}.' -f $Code)
+}
+
+function Invoke-WorkerRecordStart($CommandArgs) {
+    $exe = Get-RecorderExe
+    $name = Get-RecorderProcessName $CommandArgs
+    $max = Get-GuestArg $CommandArgs 'max_seconds'
+    if ($null -eq $max) { $max = 900 }
+    Get-Process -Name 'ApprenticeRecorder' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $varDir = Join-Path $script:Root 'var'
+    if (-not (Test-Path -LiteralPath $varDir)) {
+        New-Item -ItemType Directory -Force -Path $varDir | Out-Null
+    }
+    $out = Join-Path $varDir 'trace.json'
+    $stop = Join-Path $varDir 'stop.flag'
+    $ready = $out + '.ready'
+    foreach ($old in @($out, $stop, $ready)) {
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
+    }
+    $argLine = 'record --process "{0}" --out "{1}" --stop "{2}" --max-seconds {3}' -f $name, $out, $stop, [int]$max
+    $proc = Start-Process -FilePath $exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
+    # The initial look at the screen takes a moment; the recorder writes .ready once its
+    # hooks are in place, and only then may the person start.
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Path -LiteralPath $ready) {
+            return [pscustomobject]@{ recording = $true; pid = [int]$proc.Id }
+        }
+        if ($proc.HasExited) { throw (Get-RecorderExitText ([int]$proc.ExitCode) $name) }
+        Start-Sleep -Milliseconds 100
+    }
+    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    throw 'The recorder did not get ready within 20 seconds.'
+}
+
+function Invoke-WorkerRecordStop($CommandArgs, [string]$CommandId) {
+    $varDir = Join-Path $script:Root 'var'
+    $out = Join-Path $varDir 'trace.json'
+    $stop = Join-Path $varDir 'stop.flag'
+    $procs = @(Get-Process -Name 'ApprenticeRecorder' -ErrorAction SilentlyContinue)
+    if ($procs.Count -eq 0) {
+        if (-not (Test-Path -LiteralPath $out)) { throw 'No recording is running.' }
+    } else {
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [IO.File]::WriteAllText($stop, 'stop', $utf8)
+        # A trace is written after a final look at the screen; 30 s stays inside the host's 40 s.
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            $running = @(Get-Process -Name 'ApprenticeRecorder' -ErrorAction SilentlyContinue)
+            if ($running.Count -eq 0) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        $left = @(Get-Process -Name 'ApprenticeRecorder' -ErrorAction SilentlyContinue)
+        if ($left.Count -gt 0) {
+            $left | Stop-Process -Force -ErrorAction SilentlyContinue
+            throw 'The recorder did not finish within 30 seconds; the demonstration was not saved.'
+        }
+    }
+    if (-not (Test-Path -LiteralPath $out)) { throw 'The recorder ended without writing a trace.' }
+    if (Get-GuestFlag $CommandArgs 'cancelled') {
+        Remove-Item -LiteralPath $out -Force
+        return [pscustomobject]@{ cancelled = $true }
+    }
+    $name = 'trace-{0}.json' -f $CommandId
+    Send-GuestBlob $name $out
+    return [pscustomobject]@{ blob = $name }
+}
+
+function Invoke-WorkerInspect($CommandArgs, [string]$CommandId) {
+    $exe = Get-RecorderExe
+    $name = Get-RecorderProcessName $CommandArgs
+    $varDir = Join-Path $script:Root 'var'
+    if (-not (Test-Path -LiteralPath $varDir)) {
+        New-Item -ItemType Directory -Force -Path $varDir | Out-Null
+    }
+    $out = Join-Path $varDir 'inspect.json'
+    if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
+    $argLine = 'inspect --process "{0}" --out "{1}"' -f $name, $out
+    $proc = Start-Process -FilePath $exe -ArgumentList $argLine -WindowStyle Hidden -PassThru -Wait
+    if ($proc.ExitCode -ne 0) { throw (Get-RecorderExitText ([int]$proc.ExitCode) $name) }
+    if (-not (Test-Path -LiteralPath $out)) { throw 'The recorder wrote no snapshot.' }
+    $blob = 'inspect-{0}.json' -f $CommandId
+    Send-GuestBlob $blob $out
+    return [pscustomobject]@{ blob = $blob }
+}
+
 function Invoke-WorkerUpdate {
     Get-Process -Name 'FibuEingang', 'ApprenticeRecorder' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 600
@@ -331,9 +434,9 @@ function Invoke-WorkerCommand {
         'run_script' { return (Invoke-WorkerScript $CommandArgs $CommandId) }
         'update' { return (Invoke-WorkerUpdate) }
         'exec' { return (Invoke-WorkerExec $CommandArgs) }
-        'record_start' { throw 'Not built yet.' }
-        'record_stop' { throw 'Not built yet.' }
-        'inspect' { throw 'Not built yet.' }
+        'record_start' { return (Invoke-WorkerRecordStart $CommandArgs) }
+        'record_stop' { return (Invoke-WorkerRecordStop $CommandArgs $CommandId) }
+        'inspect' { return (Invoke-WorkerInspect $CommandArgs $CommandId) }
         default { throw ("Unknown command '{0}'." -f $Kind) }
     }
 }
